@@ -29,3 +29,7 @@ backend.hcl
 .env
 .env.*
 !.env.example
+
+# Despliegue local
+logs/
+copias_de_seguridad/

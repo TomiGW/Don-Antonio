@@ -12,6 +12,7 @@ import { authRoutes } from './modules/auth/routes.js'
 import { productRoutes } from './modules/products/routes.js'
 import { importRoutes } from './modules/imports/routes.js'
 import { labelRoutes } from './modules/labels/routes.js'
+import { registerFrontend } from './frontend.js'
 import { createPrinter, type Printer } from './printing/printer.js'
 
 export interface AppDeps { db: Db; config: Config; logStream?: NodeJS.WritableStream; printer?: Printer }
@@ -57,6 +58,8 @@ export async function buildApp({ db, config, logStream, printer }: AppDeps): Pro
       await priv.register(labelRoutes, { db, printer: printer ?? createPrinter(config) })
     })
   }, { prefix: '/api/v1' })
+
+  if (config.frontendDist) await registerFrontend(app, config.frontendDist)
 
   app.addHook('onClose', async () => { await db.close() })
   return app

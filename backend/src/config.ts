@@ -17,6 +17,10 @@ export interface Config {
   printerHost: string
   printerPort: number
   printerTimeoutMs: number
+  /** Forzar o no el flag Secure de la cookie de sesión. Por defecto: solo en production. */
+  cookieSecure?: boolean
+  /** Carpeta con el build del frontend (si se define, la API también sirve la web). */
+  frontendDist?: string
 }
 
 function int(name: string, def: number, env: NodeJS.ProcessEnv): number {
@@ -53,5 +57,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     printerHost: env.PRINTER_HOST ?? '',
     printerPort: int('PRINTER_PORT', 9100, env),
     printerTimeoutMs: int('PRINTER_TIMEOUT_MS', 15000, env),
+    cookieSecure: env.COOKIE_SECURE === undefined || env.COOKIE_SECURE === '' ? undefined : env.COOKIE_SECURE === 'true',
+    frontendDist: env.FRONTEND_DIST || undefined,
   }
 }

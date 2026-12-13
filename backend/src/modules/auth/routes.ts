@@ -20,7 +20,7 @@ export async function authRoutes(app: FastifyInstance, opts: { config: Config })
     const accessToken = app.jwt.sign({ sub: username, typ: 'access' }, { expiresIn: accessSeconds })
     const refresh = app.jwt.sign({ sub: username, typ: 'refresh' }, { expiresIn: config.refreshTokenTtlSeconds })
     reply.setCookie(COOKIE, refresh, {
-      httpOnly: true, sameSite: 'strict', secure: config.nodeEnv === 'production',
+      httpOnly: true, sameSite: 'strict', secure: config.cookieSecure ?? config.nodeEnv === 'production',
       path: COOKIE_PATH, maxAge: config.refreshTokenTtlSeconds,
     })
     return { accessToken, expiresIn: accessSeconds }

@@ -50,5 +50,5 @@ export function registerErrorHandler(app: FastifyInstance) {
     req.log.error({ err }, 'error no controlado') // nunca se devuelve el detalle al cliente
     return reply.status(500).send({ error: { code: 'INTERNAL', message: 'Error interno del servidor.' } })
   })
-  app.setNotFoundHandler((_req, reply) => reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Recurso inexistente.' } }))
+  app.setNotFoundHandler((req, reply) => (app as { spaFallback?: boolean }).spaFallback && req.method === 'GET' && !req.url.startsWith('/api/') && req.url !== '/health' ? reply.sendFile('index.html') : reply.status(404).send({ error: { code: 'NOT_FOUND', message: 'Recurso inexistente.' } }))
 }

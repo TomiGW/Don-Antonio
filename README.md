@@ -64,3 +64,7 @@ El mock es estático y solo de escritorio (1440 px). Tiene 4 pantallas: Panel pr
 
 - [`context.md`](context.md): requisitos originales del cliente.
 - [`CONTEXTO_PROYECTO.md`](CONTEXTO_PROYECTO.md): documento de traspaso completo, con decisiones de diseño, entidades sugeridas y endpoints.
+
+## Despliegue en la PC del cliente
+
+Instalación local en Windows (sin nube): ver [`despliegue/GUIA-INSTALACION.md`](despliegue/GUIA-INSTALACION.md). Requiere **Node.js 24 LTS** y **PostgreSQL 17**; el resto lo hace `despliegue/1_INSTALAR.bat`.
