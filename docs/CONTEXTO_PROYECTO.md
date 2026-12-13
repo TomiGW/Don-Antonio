@@ -1,3 +1,5 @@
+> **Estado actual del proyecto:** ver [`../README.md`](../README.md) (qué está implementado hoy). Este documento conserva el contexto original y las decisiones de diseño; las secciones de *entidades sugeridas* y *endpoints* son anteriores a la implementación: el modelo real está en [`modelo-de-datos.md`](modelo-de-datos.md) y [`api.md`](api.md).
+
 # Don Antonio — Contexto del proyecto (para backend y frontend)
 
 > Documento de traspaso. Resume los requisitos del cliente (`context.md`), las decisiones de diseño tomadas y el mock en Figma. Todo lo marcado como **[Supuesto]** o **[Sugerencia]** no fue pedido por el cliente: confirmarlo antes de darlo por cerrado.

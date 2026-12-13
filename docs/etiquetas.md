@@ -1,5 +1,7 @@
 # Etiquetas de precio
 
+> Requisitos y fórmula. Explicación del código: [`backend/etiquetas-codigo.md`](backend/etiquetas-codigo.md) y [`frontend.md`](frontend.md) (`LabelModal`).
+
 Generación e impresión de etiquetas de precio en la impresora térmica **SCH-370B** (conexión USB, spooler de Windows).
 Por ahora toda la app corre en la PC del local; la migración a la nube queda para después (ahí hará falta un agente local o un driver `tcp`).
 

@@ -1,0 +1,130 @@
+# Modelo de datos
+
+Todos los objetos del sistema, sus atributos y las reglas que los gobiernan. La definición real está en
+[`backend/src/db/migrations/001_init.sql`](../backend/src/db/migrations/001_init.sql); este documento la explica.
+
+Convención: en la base los nombres están en inglés (`products.name`); en la API están en español (`nombre`). La tabla de equivalencias de cada objeto está en su sección.
+
+## Mapa de objetos
+
+```
+ Distribuidor (distributors) ◀── Ingreso de stock (stock_entries) ──▶ Producto (products)
+                                          ▲
+                                          └── (opcional) Lote de carga masiva (import_batches)
+
+ Auditoría (audit_log)  ← una fila por cada acción del administrador (no se relaciona por clave con las demás)
+```
+
+El **administrador** no es una tabla: usuario y hash de clave vienen de variables de entorno (`ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH`).
+
+---
+
+## Producto (`products`)
+
+Un artículo del catálogo. Es lo que se lista, edita, elimina y etiqueta.
+
+| Campo API | Columna | Tipo | Descripción y reglas |
+|---|---|---|---|
+| `codigo` | `code` | texto, único | Identificador visible. Autogenerado `P-000123` (secuencia `product_code_seq`) o propio desde Excel. Letras, números, `.`, `-`, `_`; máx. 32; se guarda en **MAYÚSCULAS**. |
+| `nombre` | `name` | texto | Obligatorio, máx. 120. Sin caracteres de control ni que empiece con `= + - @` (evita fórmulas en Excel). |
+| `marca` | `brand` | texto | Obligatorio, máx. 80. Mismas reglas de texto. |
+| — | `name_key`, `brand_key` | texto | `nombre`/`marca` **normalizados** (minúsculas, sin tildes, la ñ se conserva, espacios colapsados). Sirven para buscar y para la regla de unicidad. Los mantiene el backend. |
+| `tipo` | `kind` | `pesable` \| `unitario` | Cómo se vende. Define qué precios aplican (ver abajo). |
+| `precio` | `price_unit` | dinero, nulo | Precio por unidad. **Solo unitarios.** |
+| `precio_100g` | `price_100g` | dinero, nulo | Precio cada 100 g. **Solo pesables.** Se aplica a pedidos de menos de 250 g. |
+| `precio_250g` | `price_250g` | dinero, nulo | Precio cada 250 g. **Solo pesables.** Se aplica a pedidos de 250 g o más. |
+| `precio_costo` | `cost_price` | dinero | Costo por unidad. Obligatorio, ≥ 0. |
+| `stock` | `stock` | entero | Unidades disponibles. Siempre igual a la suma de los `delta` de sus ingresos. Solo lo cambian: ingresos (carga manual/masiva) y el ajuste manual de pesables. |
+| `es_oferta` | `is_offer` | booleano | Las ofertas pueden repetir nombre+marca de otro producto. |
+| `ultimo_ingreso` | `last_entry_at` | fecha y hora, nulo | Último ingreso con cantidad > 0. Solo aparece en el listado. |
+| — | `deleted_at` | fecha y hora, nulo | Borrado lógico: si tiene valor, el producto está eliminado y no se ve ni se lista. |
+| — | `created_at`, `updated_at` | fecha y hora | Auditoría de fila. |
+
+**Reglas (las hace cumplir la base y también el backend):**
+- **Precios según tipo:** unitario ⇒ solo `precio`; pesable ⇒ solo `precio_100g` y `precio_250g`. Restricción `products_prices_match_kind`.
+- **Unicidad:** no puede haber dos productos **activos y no-oferta** con el mismo `nombre`+`marca` (comparados normalizados). Índice único parcial `products_unique_name_brand`. Al violarla la API responde 409 `DUPLICATE_PRODUCT`.
+- **Dinero:** `NUMERIC(12,2)` en la base (hasta 9.999.999,99); en la API llega como número y en el backend se maneja como texto con 2 decimales para no perder precisión.
+- **Cantidad:** entero entre 0 y 1.000.000.
+- **Eliminar** no borra la fila: pone `deleted_at`. Un producto eliminado puede **reactivarse** si una carga masiva usa su código, y su nombre+marca queda libre para volver a usarse.
+
+## Ingreso de stock (`stock_entries`)
+
+**Libro de movimientos inmutable**: cada fila es un cambio de stock. Nunca se edita ni se borra.
+
+| Columna | Tipo | Descripción |
+|---|---|---|
+| `id` | bigserial | Identificador. |
+| `product_id` | → `products.id` | Producto afectado. |
+| `distributor_id` | → `distributors.id`, nulo | Quién lo vendió (nulo en ajustes). |
+| `delta` | entero | Unidades que se suman (positivas) o, en ajustes manuales, la diferencia (puede ser negativa). Restricción: solo `adjustment` puede ser negativo. |
+| `unit_cost` | dinero ≥ 0 | Costo unitario de ese ingreso. |
+| `entered_at` | fecha y hora | Cuándo ingresó. |
+| `source` | `manual` \| `import` \| `adjustment` | Origen: carga manual, carga masiva, o ajuste manual de stock. |
+| `import_batch_id` | uuid, nulo | Lote de carga masiva que lo generó. |
+
+Un mismo producto puede tener muchos ingresos; se distinguen por distribuidor y fecha/hora (requisito del cliente).
+
+## Distribuidor (`distributors`)
+
+Proveedor de los productos. Se crea solo al cargar stock con un distribuidor nuevo.
+
+| Columna | Descripción |
+|---|---|
+| `id` | Identificador. |
+| `name` | Nombre tal como se escribió la primera vez. |
+| `name_key` | Nombre normalizado, **único**: "Distribuidora Sur" y "distribuidora  sur" son el mismo. |
+
+## Lote de carga masiva (`import_batches`)
+
+Estado intermedio entre "validar el Excel" y "confirmar la carga".
+
+| Columna | Descripción |
+|---|---|
+| `id` (uuid) | Es el `batchId` que recibe el frontend. |
+| `status` | `pending` (esperando confirmación) → `committed` (aplicado) · `cancelled` · `expired`. |
+| `file_sha256` | Huella del archivo subido (trazabilidad). |
+| `payload` | Filas **ya validadas**, en JSON. El commit usa esto y **no vuelve a leer el archivo**. Se vacía al cancelar/vencer. |
+| `report` | Resumen del dry-run (`totalRows`, `newProducts`, ...). |
+| `expires_at` | Vence a los **30 minutos**. |
+| `created_at` | Los lotes no confirmados se borran a los 7 días. |
+
+Solo se crea un lote si el archivo **no tiene errores**.
+
+## Auditoría (`audit_log`)
+
+Una fila por acción del administrador, escrita en la misma transacción que el cambio.
+
+| Columna | Descripción |
+|---|---|
+| `at` | Cuándo. |
+| `actor` | Usuario (hoy siempre `admin`). |
+| `action` | Qué pasó (lista abajo). |
+| `detail` | JSON con datos de la acción (código, cantidades, huella del archivo...). Nunca guarda contraseñas ni tokens. |
+
+Acciones: `product.create`, `product.stock_add`, `product.edit`, `product.stock_adjust`, `product.delete`, `import.dry_run`, `import.commit`, `import.cancel`, `label.print`.
+
+## Control de migraciones (`schema_migrations`)
+
+`name` (archivo `.sql` aplicado) y `applied_at`. La crea el propio sistema; ver [`backend/infraestructura.md`](backend/infraestructura.md).
+
+---
+
+## Objetos que existen solo en la API (no son tablas)
+
+### Datos de entrada de un producto (`ProductInput`)
+Lo que produce la validación (`domain/validation.ts`) a partir de un formulario o una fila de Excel. Es el mismo objeto en los tres flujos (carga manual, edición, carga masiva).
+`codigo` (nulo = producto nuevo) · `nombre` · `marca` · `tipo` · `precio` · `precio_100g` · `precio_250g` · `precio_costo` · `cantidad` (unidades que **ingresan**, no el stock total) · `distribuidor` · `es_oferta`.
+
+### Etiqueta
+Se arma al vuelo, no se guarda: producto + peso (si es pesable) + precio calculado (en centavos) + fecha/hora de impresión. Ver [`etiquetas.md`](etiquetas.md).
+
+### Informe de carga masiva (`dry-run`)
+`batchId` (nulo si hay errores) · `canContinue` · `summary` (`totalRows`, `newProducts`, `existingProducts`, `codesToGenerate`, `errorRows`, `unitsToAdd`) · `errors[]` y `warnings[]` (cada uno con `row`, `codigo`, `field?`, `code`, `message`; se devuelven hasta 200 y se informa el total real).
+
+### Sesión
+Un **access token** JWT (15 min, se envía en `Authorization: Bearer`) y un **refresh token** JWT (7 días, cookie `refresh_token` `httpOnly`, `SameSite=Strict`, ruta `/api/v1/auth`).
+
+---
+
+## Datos previstos pero todavía sin implementar
+Ventas/tickets, ítems de venta, fotos de producto, categorías y productos destacados. Están descriptos como sugerencia en [`CONTEXTO_PROYECTO.md`](CONTEXTO_PROYECTO.md) (§5).
