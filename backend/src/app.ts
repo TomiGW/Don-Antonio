@@ -11,6 +11,7 @@ import { AppError, registerErrorHandler } from './errors.js'
 import { makeAuthenticate } from './auth/guard.js'
 import { authRoutes } from './modules/auth/routes.js'
 import { productRoutes } from './modules/products/routes.js'
+import { categoryRoutes } from './modules/categories/routes.js'
 import { importRoutes } from './modules/imports/routes.js'
 import { labelRoutes } from './modules/labels/routes.js'
 import { registerFrontend } from './frontend.js'
@@ -19,7 +20,7 @@ import { createPrinter, type Printer } from './printing/printer.js'
 /** Dependencias inyectables (los tests pasan una base en memoria y una impresora falsa). */
 export interface AppDeps { db: Db; config: Config; logStream?: NodeJS.WritableStream; printer?: Printer }
 
-/** Rutas: `/health` (público) y `/api/v1/auth/*` (público) + productos, imports y etiquetas (requieren sesión). */
+/** Rutas: `/health` (público) y `/api/v1/auth/*` (público) + categorías, productos, imports y etiquetas (requieren sesión). */
 export async function buildApp({ db, config, logStream, printer }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     logger: config.nodeEnv === 'test' && !logStream ? false : {
@@ -56,7 +57,8 @@ export async function buildApp({ db, config, logStream, printer }: AppDeps): Pro
 
   await app.register(async (api) => {
     await api.register(authRoutes, { prefix: '/auth', config })
-    await api.register(async (priv) => { await priv.register(productRoutes, { db })
+    await api.register(async (priv) => { await priv.register(categoryRoutes, { db })
+      await priv.register(productRoutes, { db })
       await priv.register(importRoutes, { db, config })
       await priv.register(labelRoutes, { db, printer: printer ?? createPrinter(config) })
     })

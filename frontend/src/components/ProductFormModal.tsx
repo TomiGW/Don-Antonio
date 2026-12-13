@@ -1,10 +1,11 @@
 import { useState, type FormEvent } from 'react'
 import {
   adjustStock, editProduct, loadProduct, notifyProductsChanged,
-  type Producto, type ProductoInput, type Tipo,
+  type Producto, type ProductoInput,
 } from '../api/products'
+import { useCategories } from '../hooks/useCategories'
 import { useProductSuggestions } from '../hooks/useProductSuggestions'
-import { formErrorsFrom, withoutKey } from '../utils/apiErrors'
+import { errorMessage, formErrorsFrom, withoutKey } from '../utils/apiErrors'
 import Modal from './Modal'
 import SuggestionList from './SuggestionList'
 
@@ -15,7 +16,7 @@ interface Props {
 }
 
 const EMPTY_FORM: ProductoInput = {
-  nombre: '', marca: '', tipo: 'unitario', precio: '', precio_100g: '', precio_250g: '',
+  nombre: '', marca: '', categoria: '', descripcion: '', precio: '', precio_100g: '', precio_250g: '',
   precio_costo: '', cantidad: '', distribuidor: '', es_oferta: false,
 }
 
@@ -24,12 +25,15 @@ const asText = (n: number | null | undefined) => (n === null || n === undefined 
 /** Precarga el formulario con los datos de un producto (cantidad y distribuidor quedan vacíos: son del nuevo ingreso). */
 function formFromProduct(p: Producto): ProductoInput {
   return {
-    nombre: p.nombre, marca: p.marca, tipo: p.tipo, precio: asText(p.precio), precio_100g: asText(p.precio_100g),
-    precio_250g: asText(p.precio_250g), precio_costo: asText(p.precio_costo), cantidad: '', distribuidor: '', es_oferta: p.es_oferta,
+    nombre: p.nombre, marca: p.marca, categoria: p.categoria ?? '', descripcion: p.descripcion ?? '', precio: asText(p.precio),
+    precio_100g: asText(p.precio_100g), precio_250g: asText(p.precio_250g), precio_costo: asText(p.precio_costo), cantidad: '', distribuidor: '', es_oferta: p.es_oferta,
   }
 }
 
 /**
+ * El tipo de venta no se elige: lo define la categoría. Fiambres se vende por peso (precio por 100 gr y 250 gr);
+ * todas las demás categorías, por unidad. Se puede agregar una categoría nueva desde el mismo formulario.
+ *
  * Formulario de producto, en tres modos:
  *  - carga nueva (sin `producto`): crea un producto;
  *  - carga sobre un existente (se elige uno del autocompletado): actualiza sus datos y suma stock;
@@ -46,6 +50,13 @@ export default function ProductFormModal({ producto, onClose }: Props) {
   // Producto existente elegido del autocompletado: la carga suma stock a ese código.
   const [existing, setExisting] = useState<Producto | null>(null)
   const { suggestions, clear: clearSuggestions } = useProductSuggestions(form.nombre, !isEditing && !existing)
+  const { categorias, loadError: categoriesFailed, add: addCategory } = useCategories()
+  // Alta de categoría nueva: `null` = cerrado; texto = nombre que se está escribiendo.
+  const [newCategory, setNewCategory] = useState<string | null>(null)
+  const [newCategoryError, setNewCategoryError] = useState('')
+  const [addingCategory, setAddingCategory] = useState(false)
+  const selectedCategory = categorias.find((c) => c.nombre === form.categoria)
+  const isWeighed = selectedCategory?.pesable === true
 
   function setField<K extends keyof ProductoInput>(key: K, value: ProductoInput[K]) {
     setForm((prev) => ({ ...prev, [key]: value }))
@@ -66,11 +77,23 @@ export default function ProductFormModal({ producto, onClose }: Props) {
     setGeneralError(general)
   }
 
+  /** Crea la categoría escrita, la suma a la lista y la deja elegida en el formulario. */
+  async function submitNewCategory() {
+    setAddingCategory(true); setNewCategoryError('')
+    try {
+      const created = await addCategory((newCategory ?? '').trim())
+      setField('categoria', created.nombre)
+      setNewCategory(null)
+    } catch (e) {
+      setNewCategoryError(errorMessage(e, 'No se pudo crear la categoría.'))
+    } finally { setAddingCategory(false) }
+  }
+
   /** Guarda los cambios de un producto existente (y el stock si es pesable y cambió). */
   async function saveEdit(original: Producto) {
-    const isWeighed = form.tipo === 'pesable'
     await editProduct(original.codigo, {
-      nombre: form.nombre, marca: form.marca, tipo: form.tipo, precio_costo: form.precio_costo, es_oferta: form.es_oferta,
+      nombre: form.nombre, marca: form.marca, categoria: form.categoria, descripcion: form.descripcion?.trim() ? form.descripcion : null,
+      precio_costo: form.precio_costo, es_oferta: form.es_oferta,
       ...(isWeighed ? { precio_100g: form.precio_100g, precio_250g: form.precio_250g } : { precio: form.precio }),
     })
     const newStock = Number(pesableStock)
@@ -83,7 +106,6 @@ export default function ProductFormModal({ producto, onClose }: Props) {
 
   /** Crea el producto o suma stock al existente elegido, y deja el formulario listo para otra carga. */
   async function saveLoad() {
-    const isWeighed = form.tipo === 'pesable'
     const result = await loadProduct(
       { ...form, ...(isWeighed ? { precio: '' } : { precio_100g: '', precio_250g: '' }) },
       existing?.codigo,
@@ -126,7 +148,6 @@ export default function ProductFormModal({ producto, onClose }: Props) {
     </label>
   )
 
-  const isWeighed = form.tipo === 'pesable'
   const title = producto ? `Editar producto ${producto.codigo}` : 'Añadir un nuevo producto'
   const showsStockField = isEditing && producto.tipo === 'pesable' && isWeighed
 
@@ -157,22 +178,55 @@ export default function ProductFormModal({ producto, onClose }: Props) {
           {!isEditing && textField('distribuidor', 'Distribuidor')}
         </div>
 
-        <div className="campo">
-          <span>Tipo</span>
-          <div className="segmentos" role="radiogroup" aria-label="Tipo">
-            {(['unitario', 'pesable'] as Tipo[]).map((tipo) => (
-              <button
-                type="button" key={tipo} role="radio" aria-checked={form.tipo === tipo}
-                className={form.tipo === tipo ? 'activo' : ''} onClick={() => setField('tipo', tipo)}
-              >
-                {tipo === 'unitario' ? 'Unitario' : 'Pesable'}
-              </button>
-            ))}
-          </div>
-          {fieldErrors.tipo && <span className="error">{fieldErrors.tipo}</span>}
-        </div>
+        <label className={fieldErrors.categoria ? 'campo con-error' : 'campo'}>
+          Categoría
+          <select
+            name="categoria" value={form.categoria} aria-invalid={!!fieldErrors.categoria}
+            onChange={(e) => setField('categoria', e.target.value)}
+          >
+            <option value="">Elegí una categoría</option>
+            {categorias.map((c) => <option key={c.id} value={c.nombre}>{c.nombre}</option>)}
+          </select>
+          {fieldErrors.categoria && <span className="error">{fieldErrors.categoria}</span>}
+          {categoriesFailed && <span className="error">No se pudieron cargar las categorías. Cerrá y volvé a abrir el formulario.</span>}
+        </label>
 
-        {isWeighed ? (
+        {newCategory === null ? (
+          <button type="button" className="link alta-categoria" onClick={() => { setNewCategory(''); setNewCategoryError('') }}>
+            + Nueva categoría
+          </button>
+        ) : (
+          <div className="alta-categoria-form">
+            <label className={newCategoryError ? 'campo con-error' : 'campo'}>
+              Nombre de la nueva categoría
+              <input
+                value={newCategory} maxLength={40} autoComplete="off" autoFocus
+                onChange={(e) => { setNewCategory(e.target.value); setNewCategoryError('') }}
+                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void submitNewCategory() } }}
+              />
+              {newCategoryError && <span className="error">{newCategoryError}</span>}
+            </label>
+            <div className="acciones">
+              <button type="button" className="btn secundario" onClick={() => setNewCategory(null)}>Cancelar</button>
+              <button type="button" className="btn" disabled={addingCategory || newCategory.trim() === ''} onClick={() => void submitNewCategory()}>
+                {addingCategory ? 'Creando…' : 'Crear categoría'}
+              </button>
+            </div>
+          </div>
+        )}
+
+        <label className={fieldErrors.descripcion ? 'campo con-error' : 'campo'}>
+          Descripción (opcional)
+          <textarea
+            name="descripcion" rows={2} maxLength={500} value={form.descripcion ?? ''} aria-invalid={!!fieldErrors.descripcion}
+            onChange={(e) => setField('descripcion', e.target.value)}
+          />
+          {fieldErrors.descripcion && <span className="error">{fieldErrors.descripcion}</span>}
+        </label>
+
+        {!selectedCategory ? (
+          <p className="apagado">Elegí una categoría para cargar el precio de venta.</p>
+        ) : isWeighed ? (
           <div className="fila">
             {textField('precio_100g', 'Precio de venta por 100 gr', { inputMode: 'decimal' })}
             {textField('precio_250g', 'Precio de venta por 250 gr', { inputMode: 'decimal' })}

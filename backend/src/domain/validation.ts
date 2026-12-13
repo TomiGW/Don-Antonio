@@ -2,9 +2,12 @@
  * Validación de los datos de un producto (carga manual, edición y carga masiva por Excel).
  *
  * Una sola función (`validateProductInput`) valida todo y devuelve los datos ya normalizados
- * (precios como string con 2 decimales, código en mayúsculas, tipo en minúsculas) o la lista de
+ * (precios como string con 2 decimales, código en mayúsculas, categoría con su nombre oficial) o la lista de
  * errores por campo con los mensajes del documento de requisitos.
+ *
+ * El tipo de venta (pesable / unitario) no se carga: lo define la categoría elegida.
  */
+import { findCategory, kindOf, type Category, type CategoryIndex } from './categories.js'
 import { normalizeKey } from './normalize.js'
 
 export type FieldCode = 'MISSING' | 'INVALID'
@@ -19,6 +22,12 @@ export interface ProductInput {
   codigo: string | null
   nombre: string
   marca: string
+  /** Texto libre opcional. */
+  descripcion: string | null
+  /** Nombre oficial de la categoría (lo cargado puede venir con otra capitalización o sin tildes). */
+  categoria: string
+  categoria_id: number
+  /** Derivado de la categoría: pesable si la categoría es pesable (Fiambres), unitario en las demás. */
   tipo: 'pesable' | 'unitario'
   /** Precio por unidad (solo unitarios). */
   precio: string | null
@@ -38,6 +47,8 @@ export type ValidationResult = { ok: true; value: ProductInput } | { ok: false; 
 export const MAX_QUANTITY = 1_000_000
 const MAX_PRICE = 9_999_999.99
 const MAX_NAME_LENGTH = 120
+const MAX_DESCRIPTION_LENGTH = 500
+const MAX_CATEGORY_LENGTH = 40
 const MAX_BRAND_LENGTH = 80
 const MAX_DISTRIBUTOR_LENGTH = 80
 
@@ -65,6 +76,9 @@ function parseText(value: unknown, maxLength: number): string | null {
   if (text.length === 0 || text.length > maxLength || CONTROL_CHARS_RE.test(text) || FORMULA_START_RE.test(text)) return null
   return text
 }
+
+/** Nombre de una categoría nueva: texto seguro de hasta 40 caracteres. `null` si es inválido. */
+export const parseCategoryName = (value: unknown): string | null => parseText(value, MAX_CATEGORY_LENGTH)
 
 /** Devuelve el precio como string con 2 decimales (apto para NUMERIC) o `null` si es inválido. Acepta coma o punto. */
 function parseMoney(value: unknown): string | null {
@@ -106,11 +120,14 @@ function parseBoolean(value: unknown): boolean | null {
 /**
  * Valida y normaliza los datos crudos de un producto.
  *
- * Reglas por tipo: un unitario exige `precio` y rechaza `precio_100g/250g`; un pesable exige
- * `precio_100g` y `precio_250g` y rechaza `precio`.
+ * Reglas por categoría: en una categoría por unidad se exige `precio` y se rechazan `precio_100g/250g`;
+ * en una pesable (Fiambres) se exigen `precio_100g` y `precio_250g` y se rechaza `precio`.
+ * @param categories categorías existentes: la cargada tiene que ser una de ellas.
  * @param opts.requireCode exige que venga `codigo` (no se usa hoy: el código es opcional en todos los flujos).
  */
-export function validateProductInput(raw: Record<string, unknown>, opts: { requireCode?: boolean } = {}): ValidationResult {
+export function validateProductInput(
+  raw: Record<string, unknown>, categories: CategoryIndex, opts: { requireCode?: boolean } = {},
+): ValidationResult {
   const collector = new FieldErrorCollector()
 
   let codigo: string | null = null
@@ -127,15 +144,21 @@ export function validateProductInput(raw: Record<string, unknown>, opts: { requi
   const nombre = requiredText('nombre', MAX_NAME_LENGTH)
   const marca = requiredText('marca', MAX_BRAND_LENGTH)
 
-  let tipo: ProductInput['tipo'] | null = null
-  if (isBlank(raw.tipo)) collector.missing('tipo')
-  else {
-    const key = typeof raw.tipo === 'string' ? normalizeKey(raw.tipo) : ''
-    if (key === 'pesable' || key === 'unitario') tipo = key
-    else collector.invalid('tipo')
+  let descripcion: string | null = null
+  if (!isBlank(raw.descripcion)) {
+    descripcion = parseText(raw.descripcion, MAX_DESCRIPTION_LENGTH)
+    if (descripcion === null) collector.invalid('descripcion')
   }
 
-  /** Precio de un campo: `required` = obligatorio; `forbidden` = no corresponde a este tipo (si viene cargado es error). */
+  let category: Category | undefined
+  if (isBlank(raw.categoria)) collector.missing('categoria')
+  else {
+    category = findCategory(categories, raw.categoria)
+    if (!category) collector.invalid('categoria')
+  }
+  const tipo = category ? kindOf(category) : null
+
+  /** Precio de un campo: `required` = obligatorio; `forbidden` = no corresponde a la categoría (si viene cargado es error). */
   const priceField = (field: string, mode: 'required' | 'forbidden'): string | null => {
     const value = raw[field]
     if (isBlank(value)) { if (mode === 'required') collector.missing(field); return null }
@@ -176,7 +199,7 @@ export function validateProductInput(raw: Record<string, unknown>, opts: { requi
   return {
     ok: true,
     value: {
-      codigo, nombre, marca, tipo: tipo!, precio, precio_100g: precio100g, precio_250g: precio250g,
+      codigo, nombre, marca, descripcion, categoria: category!.nombre, categoria_id: category!.id, tipo: tipo!, precio, precio_100g: precio100g, precio_250g: precio250g,
       precio_costo: precioCosto!, cantidad, distribuidor, es_oferta: esOferta!,
     },
   }

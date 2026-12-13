@@ -5,8 +5,8 @@ import { inspectXlsxZip } from './zipcheck.js'
 
 export { ExcelError } from './errors.js'
 
-export const REQUIRED_COLUMNS = ['nombre', 'marca', 'tipo', 'precio', 'precio_100g', 'precio_250g', 'precio_costo', 'cantidad'] as const
-export const OPTIONAL_COLUMNS = ['codigo', 'distribuidor', 'es_oferta'] as const
+export const REQUIRED_COLUMNS = ['nombre', 'marca', 'categoria', 'precio', 'precio_100g', 'precio_250g', 'precio_costo', 'cantidad'] as const
+export const OPTIONAL_COLUMNS = ['codigo', 'descripcion', 'distribuidor', 'es_oferta'] as const
 const KNOWN = new Set<string>([...REQUIRED_COLUMNS, ...OPTIONAL_COLUMNS])
 const PARSE_TIMEOUT_MS = 30_000
 
@@ -21,16 +21,6 @@ const canonicalHeader = (h: unknown) => {
   if (typeof h !== 'string') return ''
   const k = normalizeKey(h).replace(/[\s-]+/g, '_')
   return HEADER_ALIASES[k] ?? k
-}
-
-/**
- * Según el tipo, se descartan los precios que no corresponden (si se cargaron por error):
- * pesable → se ignora `precio`; unitario → se ignoran `precio_100g` y `precio_250g`.
- */
-function dropIrrelevantPrices(raw: Record<string, unknown>) {
-  const tipo = typeof raw.tipo === 'string' ? normalizeKey(raw.tipo) : ''
-  if (tipo === 'pesable') raw.precio = null
-  else if (tipo === 'unitario') { raw.precio_100g = null; raw.precio_250g = null }
 }
 
 interface WorkerResult { ok: true; headers: unknown[]; rows: { row: number; values: unknown[] }[]; overflow: boolean }
@@ -78,7 +68,6 @@ export async function parseProductsFile(buffer: Buffer, opts: { maxRows: number 
   const rows = res.rows.map((r) => {
     const raw: Record<string, unknown> = {}
     for (const [col, i] of colIndex) raw[col] = r.values[i] ?? null
-    dropIrrelevantPrices(raw)
     return { row: r.row, raw }
   })
   return { rows }

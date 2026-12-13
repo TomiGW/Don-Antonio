@@ -134,10 +134,11 @@ export default function Productos() {
                 </div>
                 {p.es_oferta && <span className="etiqueta oferta">Oferta</span>}
               </header>
+              {p.descripcion && <p className="descripcion">{p.descripcion}</p>}
               <div className="precio">{priceLabel(p)}</div>
               <dl>
                 <div><dt>Stock</dt><dd>{p.stock}</dd></div>
-                <div><dt>Tipo</dt><dd>{p.tipo === 'pesable' ? 'Pesable' : 'Unitario'}</dd></div>
+                <div><dt>Categoría</dt><dd>{p.categoria ?? 'Sin categoría'}</dd></div>
                 <div><dt>Último ingreso</dt><dd>{p.ultimo_ingreso ? formatDateTime(p.ultimo_ingreso) : '—'}</dd></div>
               </dl>
               {!seleccionando && (

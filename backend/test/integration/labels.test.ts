@@ -16,8 +16,8 @@ describe('etiquetas', () => {
     printer.jobs.length = 0
     printer.fail = false
     const mk = async (p: object) => (await app.inject({ method: 'POST', url: '/api/v1/products', headers: auth, payload: p as never })).json().codigo as string
-    unitario = await mk({ nombre: 'Queso cremoso', marca: 'X', tipo: 'unitario', precio: 1500, precio_costo: 900, cantidad: 5 })
-    pesable = await mk({ nombre: 'Jamón cocido', marca: 'Y', tipo: 'pesable', precio_100g: 800, precio_250g: 1900, precio_costo: 500, cantidad: 3 })
+    unitario = await mk({ nombre: 'Queso cremoso', marca: 'X', categoria: 'Lacteos', precio: 1500, precio_costo: 900, cantidad: 5 })
+    pesable = await mk({ nombre: 'Jamón cocido', marca: 'Y', categoria: 'Fiambres', precio_100g: 800, precio_250g: 1900, precio_costo: 500, cantidad: 3 })
   })
 
   const post = (url: string, payload: unknown, headers = auth) => app.inject({ method: 'POST', url: `/api/v1/labels${url}`, payload: payload as never, headers })

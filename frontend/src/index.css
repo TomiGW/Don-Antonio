@@ -148,10 +148,11 @@ a { color: inherit; }
 .form { display: flex; flex-direction: column; gap: 14px; }
 .fila { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .campo { display: flex; flex-direction: column; gap: 6px; font-weight: 500; font-size: 14px; }
-.campo input, .form input[type="file"] {
+.campo input, .campo select, .campo textarea, .form input[type="file"] {
   border: 1px solid var(--linea); border-radius: 10px; padding: 11px 12px; font: inherit; background: #fff; min-width: 0;
 }
-.campo.con-error input { border-color: var(--ciruela); background: var(--ciruela-suave); }
+.campo textarea { resize: vertical; }
+.campo.con-error input, .campo.con-error select, .campo.con-error textarea { border-color: var(--ciruela); background: var(--ciruela-suave); }
 .check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .acciones { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
@@ -193,6 +194,9 @@ a { color: inherit; }
 .producto header > div { flex: 1; min-width: 0; }
 .producto h3 { font-size: 18px; overflow-wrap: anywhere; }
 .producto .precio { font-weight: 600; }
+.producto .descripcion { margin: 0; font-size: 14px; color: var(--apagado); overflow-wrap: anywhere; }
+.alta-categoria { align-self: flex-start; }
+.alta-categoria-form { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px dashed var(--linea); border-radius: 10px; }
 .producto dl { display: grid; gap: 4px; margin: 0; font-size: 14px; }
 .producto dl div { display: flex; justify-content: space-between; gap: 8px; }
 .producto dt { color: var(--apagado); }
