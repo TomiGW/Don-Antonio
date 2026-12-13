@@ -3,6 +3,7 @@ import ImportModal from './ImportModal'
 import ProductFormModal from './ProductFormModal'
 import LabelModal from './LabelModal'
 
+/** Qué pop up está abierto (ninguno = null). */
 type Abierto = null | 'manual' | 'masiva' | 'etiqueta'
 
 /** Boton "+" flotante (abajo a la derecha) presente en todas las paginas. */

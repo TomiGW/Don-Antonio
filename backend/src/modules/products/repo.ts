@@ -1,7 +1,12 @@
+/**
+ * Acceso a datos de productos, distribuidores y movimientos de stock.
+ * Solo SQL: las reglas de negocio viven en `service.ts`.
+ */
 import type { Queryable } from '../../db/db.js'
 import { normalizeKey } from '../../domain/normalize.js'
 import type { ProductInput } from '../../domain/validation.js'
 
+/** Fila de la tabla `products` (los NUMERIC llegan como string para no perder precisión). */
 export interface ProductRow {
   id: string | number
   code: string
@@ -17,19 +22,53 @@ export interface ProductRow {
   last_entry_at?: Date | string | null
 }
 
-const num = (v: string | null) => (v === null ? null : Number(v))
+const toNumberOrNull = (v: string | null) => (v === null ? null : Number(v))
 
+/** Fila de la base → objeto de la API (nombres en español, precios como número). */
 export const toDto = (r: ProductRow) => ({
   codigo: r.code, nombre: r.name, marca: r.brand, tipo: r.kind,
-  precio: num(r.price_unit), precio_100g: num(r.price_100g), precio_250g: num(r.price_250g),
+  precio: toNumberOrNull(r.price_unit), precio_100g: toNumberOrNull(r.price_100g), precio_250g: toNumberOrNull(r.price_250g),
   precio_costo: Number(r.cost_price), stock: r.stock, es_oferta: r.is_offer,
 })
 
+/** Escapa `\`, `%` y `_` para usar texto del usuario dentro de un LIKE ... ESCAPE '\'. */
+const escapeLike = (s: string) => s.replace(/[\\%_]/g, '\\$&')
+
+/**
+ * Filtro de búsqueda por nombre (sin tildes/mayúsculas, en cualquier parte) o por código (prefijo).
+ * Devuelve el trozo de WHERE y sus parámetros ($1, $2). Sin texto, solo filtra los no eliminados.
+ * `nameStartsWith` es el patrón LIKE "empieza con" para ordenar primero las coincidencias al inicio del nombre.
+ */
+export function activeProductsFilter(text?: string): { where: string; params: string[]; nameStartsWith: string } {
+  const trimmed = text?.trim() ?? ''
+  const nameKey = escapeLike(normalizeKey(trimmed))
+  if (nameKey === '') return { where: 'deleted_at IS NULL', params: [], nameStartsWith: '' }
+  return {
+    where: `deleted_at IS NULL AND (name_key LIKE $1 ESCAPE '\\' OR code LIKE $2 ESCAPE '\\')`,
+    params: [`%${nameKey}%`, `${escapeLike(trimmed.toUpperCase())}%`],
+    nameStartsWith: `${nameKey}%`,
+  }
+}
+
+export async function findActiveByCode(q: Queryable, code: string): Promise<ProductRow | undefined> {
+  const r = await q.query<ProductRow>('SELECT * FROM products WHERE code = $1 AND deleted_at IS NULL', [code])
+  return r.rows[0]
+}
+
+/** Igual que `findActiveByCode` pero bloquea la fila hasta el fin de la transacción (para modificarla). */
 export async function findActiveForUpdate(q: Queryable, code: string): Promise<ProductRow | undefined> {
   const r = await q.query<ProductRow>('SELECT * FROM products WHERE code = $1 AND deleted_at IS NULL FOR UPDATE', [code])
   return r.rows[0]
 }
 
+/** Productos activos con exactamente ese nombre (comparación sin tildes/mayúsculas). Máx. 2: alcanza para detectar ambigüedad. */
+export async function findActiveByName(q: Queryable, name: string): Promise<ProductRow[]> {
+  const r = await q.query<ProductRow>(
+    'SELECT * FROM products WHERE name_key = $1 AND deleted_at IS NULL ORDER BY id LIMIT 2', [normalizeKey(name)])
+  return r.rows
+}
+
+/** Crea el distribuidor si no existe (la comparación ignora tildes/mayúsculas) y devuelve su id. */
 export async function upsertDistributor(q: Queryable, name: string | null): Promise<number | null> {
   if (!name) return null
   const r = await q.query<{ id: string }>(
@@ -38,6 +77,7 @@ export async function upsertDistributor(q: Queryable, name: string | null): Prom
   return Number(r.rows[0]!.id)
 }
 
+/** Agrega un movimiento al libro de stock (`stock_entries`). `delta` es positivo salvo en ajustes manuales. */
 export async function insertEntry(q: Queryable, e: {
   productId: number | string; distributorId: number | null; delta: number; unitCost: string
   source: 'manual' | 'import' | 'adjustment'; batchId?: string | null

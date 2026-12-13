@@ -1,5 +1,6 @@
 /** Generación de comandos TSPL para la SCH-370B (etiqueta 54 × 43 mm, 203 dpi ≈ 8 puntos/mm). */
 
+/** Datos que se dibujan en la etiqueta. Importes en centavos; `fecha` es el momento de impresión. */
 export interface LabelData {
   nombre: string
   marca: string
@@ -27,6 +28,7 @@ export function sanitize(s: string): string {
   return out.replace(/\s+/g, ' ').trim()
 }
 
+/** 123456 centavos → "$ 1.234,56" */
 export function formatMoney(cents: number): string {
   const sign = cents < 0 ? '-' : ''
   const abs = Math.abs(Math.round(cents))
@@ -34,10 +36,12 @@ export function formatMoney(cents: number): string {
   return `${sign}$ ${entero},${String(abs % 100).padStart(2, '0')}`
 }
 
+/** 750 → "750 g"; 1500 → "1,5 kg" */
 export function formatWeight(g: number): string {
   return g >= 1000 ? `${(g / 1000).toString().replace('.', ',')} kg` : `${g} g`
 }
 
+/** Fecha y hora en Buenos Aires: "13/12/2026 14:30" */
 export function formatDateTime(d: Date): string {
   const p = Object.fromEntries(
     new Intl.DateTimeFormat('es-AR', {
@@ -118,6 +122,7 @@ export function layoutLabel(d: LabelData): LabelElement[] {
   })
 }
 
+/** Comandos TSPL (en latin1) para imprimir una etiqueta de 54 × 43 mm. */
 export function buildLabelTspl(d: LabelData): Buffer {
   const cmds: string[] = [
     'SIZE 54 mm,43 mm',

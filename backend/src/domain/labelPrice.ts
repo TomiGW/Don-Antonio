@@ -5,6 +5,7 @@ export const MAX_WEIGHT_G = 50_000
 /** Desde este peso se aplica el precio del tramo de 250 g. */
 export const TIER_250_FROM_G = 250
 
+/** Datos de un producto necesarios para calcular su etiqueta (precios como string, tal como los devuelve la base). */
 export interface PricedProduct {
   kind: 'pesable' | 'unitario'
   price_unit: string | null
@@ -23,6 +24,10 @@ export interface LabelPrice {
 
 const toCents = (v: string | null): number => Math.round(Number(v) * 100)
 
+/**
+ * Precio de una etiqueta. Unitario: su precio. Pesable: tramo de 100 g (peso < 250 g) o de 250 g (peso ≥ 250 g),
+ * proporcional al peso. `pesoG` es obligatorio para pesables.
+ */
 export function calcLabelPrice(p: PricedProduct, pesoG?: number): LabelPrice {
   if (p.kind === 'unitario') return { totalCents: toCents(p.price_unit), kgCents: null, tier: null }
   if (pesoG === undefined) throw new Error('peso requerido para pesables')

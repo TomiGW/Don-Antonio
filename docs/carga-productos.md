@@ -1,3 +1,5 @@
+> Este documento recoge los **requisitos** de carga de productos. Cómo quedó implementado: [`api.md`](api.md), [`backend/carga-masiva.md`](backend/carga-masiva.md), [`backend/productos.md`](backend/productos.md) y [`frontend.md`](frontend.md).
+
 # Carga de Productos
 En este documento se especefica todo lo relacionado con el flujo de la carga de productos nuevos o existentes, asi mismo como la edicion o eliminacion de estos.
 

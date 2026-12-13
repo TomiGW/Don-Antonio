@@ -1,0 +1,20 @@
+DON ANTONIO - INSTRUCCIONES RAPIDAS
+===================================
+
+PARA USAR EL SISTEMA (todos los dias)
+  1. Haga doble clic en el icono "Don Antonio" del Escritorio.
+  2. Espere unos segundos: se abre el navegador solo.
+  3. Usuario: admin     Clave: la que eligio al instalar.
+  4. NO CIERRE la ventana negra mientras trabaja. Puede minimizarla.
+     Para apagar el sistema, cierrela.
+
+COPIA DE SEGURIDAD (recomendado una vez por semana)
+  Doble clic en "3_COPIA_DE_SEGURIDAD.bat".
+  Luego copie la carpeta "copias_de_seguridad" a un pendrive.
+
+PARA INSTALAR POR PRIMERA VEZ
+  Siga la guia "GUIA-INSTALACION.md" (necesita Node.js 24 LTS y PostgreSQL 17),
+  y despues haga doble clic en "1_INSTALAR.bat".
+
+SI ALGO FALLA
+  Anote el mensaje que aparece y envie el archivo "logs\servidor.log".

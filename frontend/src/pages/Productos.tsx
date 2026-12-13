@@ -1,19 +1,24 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ApiError } from '../api/client'
 import { deleteProducts, listProducts, onProductsChanged, type Producto } from '../api/products'
 import Modal from '../components/Modal'
 import PageHead from '../components/PageHead'
 import ProductFormModal from '../components/ProductFormModal'
+import { errorMessage } from '../utils/apiErrors'
+import { formatDateTime, formatMoney } from '../utils/format'
 
-const PAGE = 24
-const peso = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 2 })
-const fecha = new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires' })
+/** Productos por página. */
+const PAGE_SIZE = 24
 
-const precio = (p: Producto) =>
+/** Precio para mostrar: por unidad, o por 100 g y 250 g en los pesables. */
+const priceLabel = (p: Producto) =>
   p.tipo === 'pesable'
-    ? `${peso.format(p.precio_100g ?? 0)} / 100 gr · ${peso.format(p.precio_250g ?? 0)} / 250 gr`
-    : peso.format(p.precio ?? 0)
+    ? `${formatMoney(p.precio_100g ?? 0)} / 100 gr · ${formatMoney(p.precio_250g ?? 0)} / 250 gr`
+    : formatMoney(p.precio ?? 0)
 
+/**
+ * Catálogo de productos: grilla paginada con búsqueda por nombre/código, edición, y eliminación
+ * (individual o de varios seleccionados, con confirmación).
+ */
 export default function Productos() {
   const [items, setItems] = useState<Producto[]>([])
   const [total, setTotal] = useState(0)
@@ -29,7 +34,7 @@ export default function Productos() {
   const [confirmar, setConfirmar] = useState<string[] | null>(null)
   const [borrando, setBorrando] = useState(false)
 
-  // Debounce de la busqueda; vuelve a la primera pagina.
+  // Espera 300 ms tras la última tecla para buscar, y vuelve a la primera página.
   useEffect(() => {
     const t = setTimeout(() => { setQ(busqueda.trim()); setPagina(0) }, 300)
     return () => clearTimeout(t)
@@ -37,12 +42,12 @@ export default function Productos() {
 
   const cargar = useCallback(async () => {
     try {
-      const r = await listProducts({ q, limit: PAGE, offset: pagina * PAGE })
+      const r = await listProducts({ q, limit: PAGE_SIZE, offset: pagina * PAGE_SIZE })
       // Si la pagina quedo vacia (se borraron los ultimos), se retrocede una.
       if (r.items.length === 0 && pagina > 0) { setPagina((p) => p - 1); return }
       setItems(r.items); setTotal(r.total); setError('')
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'No se pudieron cargar los productos.')
+      setError(errorMessage(e, 'No se pudieron cargar los productos.'))
     } finally { setCargando(false) }
   }, [q, pagina])
 
@@ -73,12 +78,12 @@ export default function Productos() {
       terminarSeleccion()
       await cargar()
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : 'No se pudo eliminar.')
+      setError(errorMessage(e, 'No se pudo eliminar.'))
       setConfirmar(null)
     } finally { setBorrando(false) }
   }
 
-  const paginas = Math.max(1, Math.ceil(total / PAGE))
+  const paginas = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
     <>
@@ -129,11 +134,11 @@ export default function Productos() {
                 </div>
                 {p.es_oferta && <span className="etiqueta oferta">Oferta</span>}
               </header>
-              <div className="precio">{precio(p)}</div>
+              <div className="precio">{priceLabel(p)}</div>
               <dl>
                 <div><dt>Stock</dt><dd>{p.stock}</dd></div>
                 <div><dt>Tipo</dt><dd>{p.tipo === 'pesable' ? 'Pesable' : 'Unitario'}</dd></div>
-                <div><dt>Último ingreso</dt><dd>{p.ultimo_ingreso ? fecha.format(new Date(p.ultimo_ingreso)) : '—'}</dd></div>
+                <div><dt>Último ingreso</dt><dd>{p.ultimo_ingreso ? formatDateTime(p.ultimo_ingreso) : '—'}</dd></div>
               </dl>
               {!seleccionando && (
                 <footer>
@@ -146,7 +151,7 @@ export default function Productos() {
         </div>
       )}
 
-      {total > PAGE && (
+      {total > PAGE_SIZE && (
         <div className="paginacion">
           <button className="btn secundario" disabled={pagina === 0} onClick={() => setPagina((p) => p - 1)}>Anterior</button>
           <span>Página {pagina + 1} de {paginas} · {total} productos</span>

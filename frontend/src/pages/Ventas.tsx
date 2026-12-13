@@ -1,5 +1,6 @@
 import PageHead from '../components/PageHead'
 
+/** Ventas (pendiente: llegan desde la ticketera). */
 export default function Ventas() {
   return (
     <>

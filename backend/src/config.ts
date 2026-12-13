@@ -1,3 +1,4 @@
+/** Configuración del backend, leída de variables de entorno (ver `.env.example`). Falla al iniciar si algo es inválido. */
 export interface Config {
   nodeEnv: 'development' | 'test' | 'production'
   port: number
@@ -17,8 +18,13 @@ export interface Config {
   printerHost: string
   printerPort: number
   printerTimeoutMs: number
+  /** Forzar o no el flag Secure de la cookie de sesión. Por defecto: solo en production. */
+  cookieSecure?: boolean
+  /** Carpeta con el build del frontend (si se define, la API también sirve la web). */
+  frontendDist?: string
 }
 
+/** Entero positivo de una variable de entorno (o su valor por defecto). */
 function int(name: string, def: number, env: NodeJS.ProcessEnv): number {
   const raw = env[name]
   if (raw === undefined || raw === '') return def
@@ -27,6 +33,7 @@ function int(name: string, def: number, env: NodeJS.ProcessEnv): number {
   return n
 }
 
+/** Lee y valida las variables de entorno; devuelve la configuración con sus valores por defecto. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const nodeEnv = (env.NODE_ENV ?? 'development') as Config['nodeEnv']
   const jwtSecret = env.JWT_SECRET ?? ''
@@ -53,5 +60,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     printerHost: env.PRINTER_HOST ?? '',
     printerPort: int('PRINTER_PORT', 9100, env),
     printerTimeoutMs: int('PRINTER_TIMEOUT_MS', 15000, env),
+    cookieSecure: env.COOKIE_SECURE === undefined || env.COOKIE_SECURE === '' ? undefined : env.COOKIE_SECURE === 'true',
+    frontendDist: env.FRONTEND_DIST || undefined,
   }
 }

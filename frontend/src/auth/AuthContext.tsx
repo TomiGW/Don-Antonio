@@ -12,6 +12,7 @@ interface AuthState {
 
 const AuthContext = createContext<AuthState | null>(null)
 
+/** Mantiene la sesión: la recupera al cargar la página y expone `login`/`logout` a toda la app. */
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [token, setToken] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
@@ -41,6 +42,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   return <AuthContext.Provider value={{ token, loading, login, logout }}>{children}</AuthContext.Provider>
 }
 
+/** Acceso a la sesión desde cualquier componente (debe estar dentro de `AuthProvider`). */
 // eslint-disable-next-line react-refresh/only-export-components
 export function useAuth() {
   const ctx = useContext(AuthContext)

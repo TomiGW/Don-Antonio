@@ -1,6 +1,7 @@
 import pg from 'pg'
 import type { Db, Queryable } from './db.js'
 
+/** Implementación de `Db` sobre `pg` (Postgres). */
 // Los NUMERIC/BIGINT se devuelven como string para no perder precisión; los repos los convierten.
 export function createPgPool(url: string, opts: { schema?: string; max?: number } = {}) {
   return new pg.Pool({
@@ -12,6 +13,7 @@ export function createPgPool(url: string, opts: { schema?: string; max?: number 
   })
 }
 
+/** Crea el pool de conexiones. `schema` aísla las tablas en un schema propio (lo usan los tests contra Postgres real). */
 export async function createPgDb(url: string, opts: { schema?: string; max?: number } = {}): Promise<Db> {
   if (opts.schema) {
     if (!/^[a-z0-9_]+$/i.test(opts.schema)) throw new Error('schema inválido')

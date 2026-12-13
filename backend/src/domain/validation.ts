@@ -1,20 +1,33 @@
+/**
+ * Validación de los datos de un producto (carga manual, edición y carga masiva por Excel).
+ *
+ * Una sola función (`validateProductInput`) valida todo y devuelve los datos ya normalizados
+ * (precios como string con 2 decimales, código en mayúsculas, tipo en minúsculas) o la lista de
+ * errores por campo con los mensajes del documento de requisitos.
+ */
 import { normalizeKey } from './normalize.js'
 
 export type FieldCode = 'MISSING' | 'INVALID'
 export interface FieldError { field: string; code: FieldCode; message: string }
 
-export const missingMsg = (f: string) => `Falta cargar el siguiente dato: '${f}'.`
-export const invalidMsg = (f: string) => `El valor cargado en '${f}' es incorrecto.`
+export const missingMsg = (field: string) => `Falta cargar el siguiente dato: '${field}'.`
+export const invalidMsg = (field: string) => `El valor cargado en '${field}' es incorrecto.`
 
+/** Producto validado y normalizado, listo para guardarse. Los nombres de campo son los de la API. */
 export interface ProductInput {
+  /** Código del producto; `null` = producto nuevo (se genera uno `P-000123`). */
   codigo: string | null
   nombre: string
   marca: string
   tipo: 'pesable' | 'unitario'
+  /** Precio por unidad (solo unitarios). */
   precio: string | null
+  /** Precio cada 100 g (solo pesables). */
   precio_100g: string | null
+  /** Precio cada 250 g (solo pesables). */
   precio_250g: string | null
   precio_costo: string
+  /** Unidades que ingresan (se suman al stock). */
   cantidad: number
   distribuidor: string | null
   es_oferta: boolean
@@ -24,127 +37,147 @@ export type ValidationResult = { ok: true; value: ProductInput } | { ok: false; 
 
 export const MAX_QUANTITY = 1_000_000
 const MAX_PRICE = 9_999_999.99
-const CODE_RE = /^[A-Za-z0-9._-]{1,32}$/
-const CONTROL_RE = /[\u0000-\u001f\u007f]/
-const FORMULA_START = /^[=+\-@]/
+const MAX_NAME_LENGTH = 120
+const MAX_BRAND_LENGTH = 80
+const MAX_DISTRIBUTOR_LENGTH = 80
+
+/** Código de producto: letras, números, punto, guion y guion bajo (máx. 32). Versión string para los schemas de rutas. */
+export const PRODUCT_CODE_PATTERN = '^[A-Za-z0-9._-]{1,32}$'
+export const PRODUCT_CODE_RE = new RegExp(PRODUCT_CODE_PATTERN)
+const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/
+/** Un texto que empieza así sería interpretado como fórmula al abrirlo en Excel (inyección de fórmulas). */
+const FORMULA_START_RE = /^[=+\-@]/
 
 const isBlank = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && v.trim() === '')
 
-class Collector {
+/** Acumula errores de campo mientras se valida (se informan todos juntos, no solo el primero). */
+class FieldErrorCollector {
   errors: FieldError[] = []
-  missing(f: string) { this.errors.push({ field: f, code: 'MISSING', message: missingMsg(f) }) }
-  invalid(f: string) { this.errors.push({ field: f, code: 'INVALID', message: invalidMsg(f) }) }
+  missing(field: string) { this.errors.push({ field, code: 'MISSING', message: missingMsg(field) }) }
+  invalid(field: string) { this.errors.push({ field, code: 'INVALID', message: invalidMsg(field) }) }
 }
 
-function parseText(v: unknown, max: number): string | null {
-  if (typeof v === 'number' && Number.isFinite(v)) v = String(v)
-  if (typeof v !== 'string') return null
-  const t = v.trim()
-  if (t.length === 0 || t.length > max || CONTROL_RE.test(t) || FORMULA_START.test(t)) return null
-  return t
+/** Texto libre no vacío, sin caracteres de control ni inicio de fórmula. `null` si es inválido. */
+function parseText(value: unknown, maxLength: number): string | null {
+  if (typeof value === 'number' && Number.isFinite(value)) value = String(value)
+  if (typeof value !== 'string') return null
+  const text = value.trim()
+  if (text.length === 0 || text.length > maxLength || CONTROL_CHARS_RE.test(text) || FORMULA_START_RE.test(text)) return null
+  return text
 }
 
-/** Devuelve el precio como string con 2 decimales (apto para NUMERIC) o null si es inválido. */
-function parseMoney(v: unknown): string | null {
-  let n: number
-  if (typeof v === 'number') {
-    if (!Number.isFinite(v) || Math.abs(v * 100 - Math.round(v * 100)) > 1e-6) return null
-    n = v
-  } else if (typeof v === 'string') {
-    const t = v.trim()
-    if (!/^\d+([.,]\d{1,2})?$/.test(t)) return null
-    n = Number(t.replace(',', '.'))
+/** Devuelve el precio como string con 2 decimales (apto para NUMERIC) o `null` si es inválido. Acepta coma o punto. */
+function parseMoney(value: unknown): string | null {
+  let amount: number
+  if (typeof value === 'number') {
+    const hasMoreThanCents = Math.abs(value * 100 - Math.round(value * 100)) > 1e-6
+    if (!Number.isFinite(value) || hasMoreThanCents) return null
+    amount = value
+  } else if (typeof value === 'string') {
+    const text = value.trim()
+    if (!/^\d+([.,]\d{1,2})?$/.test(text)) return null
+    amount = Number(text.replace(',', '.'))
   } else return null
-  if (n < 0 || n > MAX_PRICE) return null
-  return n.toFixed(2)
+  if (amount < 0 || amount > MAX_PRICE) return null
+  return amount.toFixed(2)
 }
 
-function parseQuantity(v: unknown): number | null {
+/** Cantidad entera entre 0 y `MAX_QUANTITY`. */
+function parseQuantity(value: unknown): number | null {
   let n: number
-  if (typeof v === 'number') n = v
-  else if (typeof v === 'string' && /^\d+$/.test(v.trim())) n = Number(v.trim())
+  if (typeof value === 'number') n = value
+  else if (typeof value === 'string' && /^\d+$/.test(value.trim())) n = Number(value.trim())
   else return null
   return Number.isInteger(n) && n >= 0 && n <= MAX_QUANTITY ? n : null
 }
 
-function parseBool(v: unknown): boolean | null {
-  if (isBlank(v)) return false
-  if (typeof v === 'boolean') return v
-  if (v === 1 || v === 0) return v === 1
-  if (typeof v !== 'string') return null
-  const k = normalizeKey(v)
-  if (['si', 'true', '1'].includes(k)) return true
-  if (['no', 'false', '0'].includes(k)) return false
+/** Booleano tolerante (Excel/formularios): sí/no/true/false/1/0. Vacío = false. `null` si no se entiende. */
+function parseBoolean(value: unknown): boolean | null {
+  if (isBlank(value)) return false
+  if (typeof value === 'boolean') return value
+  if (value === 1 || value === 0) return value === 1
+  if (typeof value !== 'string') return null
+  const key = normalizeKey(value)
+  if (['si', 'true', '1'].includes(key)) return true
+  if (['no', 'false', '0'].includes(key)) return false
   return null
 }
 
+/**
+ * Valida y normaliza los datos crudos de un producto.
+ *
+ * Reglas por tipo: un unitario exige `precio` y rechaza `precio_100g/250g`; un pesable exige
+ * `precio_100g` y `precio_250g` y rechaza `precio`.
+ * @param opts.requireCode exige que venga `codigo` (no se usa hoy: el código es opcional en todos los flujos).
+ */
 export function validateProductInput(raw: Record<string, unknown>, opts: { requireCode?: boolean } = {}): ValidationResult {
-  const c = new Collector()
+  const collector = new FieldErrorCollector()
 
   let codigo: string | null = null
-  if (isBlank(raw.codigo)) { if (opts.requireCode) c.missing('codigo') }
-  else if (typeof raw.codigo === 'string' && CODE_RE.test(raw.codigo.trim())) codigo = raw.codigo.trim().toUpperCase()
-  else c.invalid('codigo')
+  if (isBlank(raw.codigo)) { if (opts.requireCode) collector.missing('codigo') }
+  else if (typeof raw.codigo === 'string' && PRODUCT_CODE_RE.test(raw.codigo.trim())) codigo = raw.codigo.trim().toUpperCase()
+  else collector.invalid('codigo')
 
-  const text = (f: 'nombre' | 'marca', max: number) => {
-    if (isBlank(raw[f])) { c.missing(f); return '' }
-    const t = parseText(raw[f], max)
-    if (t === null) { c.invalid(f); return '' }
-    return t
+  const requiredText = (field: 'nombre' | 'marca', maxLength: number): string => {
+    if (isBlank(raw[field])) { collector.missing(field); return '' }
+    const text = parseText(raw[field], maxLength)
+    if (text === null) { collector.invalid(field); return '' }
+    return text
   }
-  const nombre = text('nombre', 120)
-  const marca = text('marca', 80)
+  const nombre = requiredText('nombre', MAX_NAME_LENGTH)
+  const marca = requiredText('marca', MAX_BRAND_LENGTH)
 
   let tipo: ProductInput['tipo'] | null = null
-  if (isBlank(raw.tipo)) c.missing('tipo')
+  if (isBlank(raw.tipo)) collector.missing('tipo')
   else {
-    const k = typeof raw.tipo === 'string' ? normalizeKey(raw.tipo) : ''
-    if (k === 'pesable' || k === 'unitario') tipo = k
-    else c.invalid('tipo')
+    const key = typeof raw.tipo === 'string' ? normalizeKey(raw.tipo) : ''
+    if (key === 'pesable' || key === 'unitario') tipo = key
+    else collector.invalid('tipo')
   }
 
-  const money = (f: string, required: boolean, forbidden: boolean): string | null => {
-    const v = raw[f]
-    if (isBlank(v)) { if (required) c.missing(f); return null }
-    if (forbidden) { c.invalid(f); return null }
-    const m = parseMoney(v)
-    if (m === null) c.invalid(f)
-    return m
+  /** Precio de un campo: `required` = obligatorio; `forbidden` = no corresponde a este tipo (si viene cargado es error). */
+  const priceField = (field: string, mode: 'required' | 'forbidden'): string | null => {
+    const value = raw[field]
+    if (isBlank(value)) { if (mode === 'required') collector.missing(field); return null }
+    if (mode === 'forbidden') { collector.invalid(field); return null }
+    const price = parseMoney(value)
+    if (price === null) collector.invalid(field)
+    return price
   }
-  let precio: string | null = null, p100: string | null = null, p250: string | null = null
+  let precio: string | null = null, precio100g: string | null = null, precio250g: string | null = null
   if (tipo === 'unitario') {
-    precio = money('precio', true, false)
-    p100 = money('precio_100g', false, true)
-    p250 = money('precio_250g', false, true)
+    precio = priceField('precio', 'required')
+    precio100g = priceField('precio_100g', 'forbidden')
+    precio250g = priceField('precio_250g', 'forbidden')
   } else if (tipo === 'pesable') {
-    precio = money('precio', false, true)
-    p100 = money('precio_100g', true, false)
-    p250 = money('precio_250g', true, false)
+    precio = priceField('precio', 'forbidden')
+    precio100g = priceField('precio_100g', 'required')
+    precio250g = priceField('precio_250g', 'required')
   }
-  const costo = money('precio_costo', true, false)
+  const precioCosto = priceField('precio_costo', 'required')
 
   let cantidad = 0
-  if (isBlank(raw.cantidad)) c.missing('cantidad')
+  if (isBlank(raw.cantidad)) collector.missing('cantidad')
   else {
-    const q = parseQuantity(raw.cantidad)
-    if (q === null) c.invalid('cantidad'); else cantidad = q
+    const quantity = parseQuantity(raw.cantidad)
+    if (quantity === null) collector.invalid('cantidad'); else cantidad = quantity
   }
 
   let distribuidor: string | null = null
   if (!isBlank(raw.distribuidor)) {
-    distribuidor = parseText(raw.distribuidor, 80)
-    if (distribuidor === null) c.invalid('distribuidor')
+    distribuidor = parseText(raw.distribuidor, MAX_DISTRIBUTOR_LENGTH)
+    if (distribuidor === null) collector.invalid('distribuidor')
   }
 
-  const oferta = parseBool(raw.es_oferta)
-  if (oferta === null) c.invalid('es_oferta')
+  const esOferta = parseBoolean(raw.es_oferta)
+  if (esOferta === null) collector.invalid('es_oferta')
 
-  if (c.errors.length) return { ok: false, errors: c.errors }
+  if (collector.errors.length) return { ok: false, errors: collector.errors }
   return {
     ok: true,
     value: {
-      codigo, nombre, marca, tipo: tipo!, precio, precio_100g: p100, precio_250g: p250,
-      precio_costo: costo!, cantidad, distribuidor, es_oferta: oferta!,
+      codigo, nombre, marca, tipo: tipo!, precio, precio_100g: precio100g, precio_250g: precio250g,
+      precio_costo: precioCosto!, cantidad, distribuidor, es_oferta: esOferta!,
     },
   }
 }

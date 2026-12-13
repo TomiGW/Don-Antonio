@@ -3,12 +3,14 @@ import { useAuth } from '../auth/AuthContext'
 import { FEATURES } from '../features'
 import AddMenu from './AddMenu'
 
+/** Entradas del menú lateral (solo las pantallas habilitadas en `features.ts`). */
 const links = [
   { to: '/', label: 'Panel principal', enabled: FEATURES.dashboard },
   { to: '/ventas', label: 'Ventas', enabled: FEATURES.ventas },
   { to: '/productos', label: 'Productos', enabled: FEATURES.productos },
 ].filter((l) => l.enabled)
 
+/** Estructura común de las pantallas internas: menú lateral, barra superior y botón "+". Redirige al login si no hay sesión. */
 export default function Layout() {
   const { token, loading, logout } = useAuth()
   if (loading) return null

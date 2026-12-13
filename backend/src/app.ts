@@ -1,3 +1,4 @@
+/** Arma la aplicación Fastify: seguridad (helmet, CORS, rate limit, JWT), rutas de la API y, opcionalmente, el frontend. */
 import Fastify, { type FastifyInstance } from 'fastify'
 import helmet from '@fastify/helmet'
 import cors from '@fastify/cors'
@@ -12,10 +13,13 @@ import { authRoutes } from './modules/auth/routes.js'
 import { productRoutes } from './modules/products/routes.js'
 import { importRoutes } from './modules/imports/routes.js'
 import { labelRoutes } from './modules/labels/routes.js'
+import { registerFrontend } from './frontend.js'
 import { createPrinter, type Printer } from './printing/printer.js'
 
+/** Dependencias inyectables (los tests pasan una base en memoria y una impresora falsa). */
 export interface AppDeps { db: Db; config: Config; logStream?: NodeJS.WritableStream; printer?: Printer }
 
+/** Rutas: `/health` (público) y `/api/v1/auth/*` (público) + productos, imports y etiquetas (requieren sesión). */
 export async function buildApp({ db, config, logStream, printer }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     logger: config.nodeEnv === 'test' && !logStream ? false : {
@@ -28,7 +32,7 @@ export async function buildApp({ db, config, logStream, printer }: AppDeps): Pro
     ajv: { customOptions: { removeAdditional: false, coerceTypes: false, useDefaults: false, allErrors: true } },
   })
 
-  registerErrorHandler(app)
+  registerErrorHandler(app, { serveFrontend: Boolean(config.frontendDist) })
   await app.register(helmet)
   await app.register(cors, { origin: config.corsOrigins, credentials: true })
   await app.register(cookie)
@@ -57,6 +61,8 @@ export async function buildApp({ db, config, logStream, printer }: AppDeps): Pro
       await priv.register(labelRoutes, { db, printer: printer ?? createPrinter(config) })
     })
   }, { prefix: '/api/v1' })
+
+  if (config.frontendDist) await registerFrontend(app, config.frontendDist)
 
   app.addHook('onClose', async () => { await db.close() })
   return app

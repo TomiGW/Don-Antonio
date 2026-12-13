@@ -1,0 +1,32 @@
+# Dominio (`backend/src/domain`)
+
+Funciones **puras**: no tocan la base ni HTTP. Todo lo que es "regla del negocio" que se reutiliza vive acá y se prueba con tests unitarios (`backend/test/unit`).
+
+## `normalize.ts`
+`normalizeKey(texto)` → minúsculas, sin tildes, espacios colapsados y recortados. **La ñ se conserva** (se protege antes de quitar los diacríticos). Es la "clave de comparación" de nombres, marcas y distribuidores: la base guarda el resultado en `name_key`, `brand_key` y `distributors.name_key`. Si se cambia esta función hay que recalcular esas columnas.
+
+## `validation.ts`
+`validateProductInput(raw, { requireCode? })` es **la** validación de un producto, usada por la carga manual, la edición y cada fila del Excel. Recibe datos crudos (strings, números, booleanos, `null`) y devuelve `{ ok: true, value: ProductInput }` o `{ ok: false, errors: FieldError[] }` con **todos** los errores juntos.
+
+Qué normaliza y exige:
+| Campo | Regla |
+|---|---|
+| `codigo` | Opcional. `^[A-Za-z0-9._-]{1,32}$`; se pasa a mayúsculas. `PRODUCT_CODE_PATTERN` / `PRODUCT_CODE_RE` se reutilizan en rutas y borrado. |
+| `nombre`, `marca` | Obligatorios; máx. 120 / 80; sin caracteres de control; no pueden empezar con `= + - @` (inyección de fórmulas en Excel). |
+| `tipo` | `pesable` o `unitario` (se acepta con mayúsculas/tildes). |
+| Precios | Unitario: `precio` obligatorio y `precio_100g/250g` prohibidos. Pesable: `precio_100g` y `precio_250g` obligatorios y `precio` prohibido. `precio_costo` siempre obligatorio. Acepta `12,5` o `12.5`, máx. 2 decimales, entre 0 y 9.999.999,99; se devuelve como texto `"12.50"`. |
+| `cantidad` | Obligatoria; entero 0–1.000.000. |
+| `distribuidor` | Opcional; mismas reglas de texto (máx. 80). |
+| `es_oferta` | Opcional; acepta `true/false`, `sí/no`, `1/0`; vacío = `false`. |
+
+Piezas internas: `parseText`, `parseMoney`, `parseQuantity`, `parseBoolean` (cada una devuelve `null` si el valor es inválido) y `FieldErrorCollector` (acumula los errores). Mensajes: `missingMsg(campo)` e `invalidMsg(campo)` son los textos exigidos por el cliente.
+
+## `classify.ts`
+`classifyRows(filas, codigosExistentes)` se usa en la carga masiva para separar las filas con código en tres grupos: **duplicadas dentro del archivo** (error), **existentes en el sistema** (advertencia) y **nuevas**. Las duplicadas no se cuentan como existentes ni nuevas.
+
+## `labelPrice.ts`
+Cálculo del valor de una etiqueta, **siempre en centavos enteros**.
+- Constantes: `MIN_WEIGHT_G = 100`, `MAX_WEIGHT_G = 50.000`, `TIER_250_FROM_G = 250`.
+- `calcLabelPrice(producto, pesoG?)` → `{ totalCents, kgCents, tier }`. Unitario: su precio, sin precio por kg. Pesable: tramo **100 g** si el peso es menor a 250 g, tramo **250 g** si es mayor o igual; total = `peso × precioTramo / tramo` redondeado al centavo; precio por kg = `precio100g × 10` o `precio250g × 4`.
+- `centsToNumber(c)`: centavos → pesos para la respuesta JSON.
+El frontend tiene el mismo rango de peso (`WEIGHT_MIN_G/MAX_G` en `api/labels.ts`) solo para validar rápido; el cálculo es únicamente del backend.

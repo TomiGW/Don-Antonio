@@ -1,66 +1,134 @@
 # Don Antonio
 
-Sitio web de administración para **Don Antonio**, un local familiar de fiambres y almacén en Marítimo, Argentina. Sirve para registrar ventas y compras (ingresos de stock) y llevar el control de stock de los productos.
+Sistema de administración de **Don Antonio**, un local familiar de fiambres y almacén en Marítimo (Argentina). Hoy sirve para **cargar y mantener el catálogo de productos con su stock** e **imprimir etiquetas de precio**. Es de uso interno (dueño y personal), no una tienda pública.
 
-Es una app de uso interno, para el dueño y el personal del local. No es una tienda pública.
+- **Idioma:** español (Argentina) · **Moneda:** pesos (`$ 4.862.300,50`) · **Zona horaria:** `America/Argentina/Buenos_Aires`
+- **Estado:** primera versión estable, pensada para correr **en una PC del local con Windows** (sin nube). Ver [Instalación](#instalación-en-la-pc-del-cliente).
 
-- **Idioma:** español (Argentina)
-- **Moneda:** pesos argentinos (`$ 4.862.300`)
-- **Zona horaria:** `America/Argentina/Buenos_Aires`
+---
 
-## Funcionalidades
+## Qué puede hacer hoy
 
-Todas las páginas tienen una barra superior con un buscador general.
+### 1. Ingresar al sistema
+Hay **un único usuario administrador** (`admin`). Se entra con usuario y contraseña; la sesión se renueva sola y dura hasta 7 días. Si la sesión vence, el sistema vuelve a pedir la clave.
 
-| Página | Qué hace |
+### 2. Ver y buscar productos (pantalla *Productos*)
+Muestra el catálogo en tarjetas con nombre, marca, código, precio, stock, tipo y fecha del último ingreso. Se puede **buscar por nombre o código** (sin importar tildes ni mayúsculas) y se navega por páginas de 24.
+
+- **Unitario:** se vende por unidad, con un solo precio.
+- **Pesable:** se vende por peso, con dos precios: uno **por 100 g** (para pedidos de menos de 250 g) y otro **por 250 g** (para 250 g o más).
+- Las **ofertas** se marcan con una etiqueta y pueden repetir nombre y marca de otro producto.
+
+### 3. Añadir un producto o sumar stock (botón **+** → *Añadir un nuevo producto*)
+Se completa un formulario (nombre, marca, distribuidor, tipo, precios, costo y cantidad ingresada).
+- Al escribir el nombre aparecen **sugerencias**: si se elige un producto que ya existe, la carga **actualiza sus datos y le suma la cantidad al stock**.
+- Si no se elige ninguno, se **crea un producto nuevo** y el sistema le asigna un código automático (`P-000123`).
+- No se pueden repetir nombre + marca (salvo ofertas). Cada campo mal cargado se marca con su mensaje.
+
+### 4. Cargar muchos productos con Excel (botón **+** → *Cargar varios productos*)
+1. Se descarga la **plantilla** de Excel y se completa una fila por producto.
+2. Se sube el archivo: el sistema **lo revisa sin guardar nada** y muestra un resumen (filas, nuevos, existentes, unidades) con **errores** (no dejan continuar) y **advertencias** (se puede continuar).
+3. Si todo está bien se presiona *Continuar* y recién ahí se guarda, todo junto o nada. Se informa cuántos productos se crearon, cuántos se actualizaron y cuántas unidades se sumaron.
+
+Se acepta solo `.xlsx` (hasta 2 MB y 5.000 filas). Detalle de reglas: [`docs/carga-productos.md`](docs/carga-productos.md).
+
+### 5. Editar y eliminar productos
+- **Editar** (desde la tarjeta): cambia nombre, marca, tipo, precios, costo y oferta. En los **pesables** también se puede corregir el **stock** a mano.
+- **Eliminar**: uno desde su tarjeta, o varios con *Seleccionar varios*. Pide confirmación. El borrado es **lógico**: el producto deja de verse pero su historial se conserva.
+
+### 6. Imprimir etiquetas de precio (botón **+** → *Generar una nueva etiqueta*)
+Se elige el producto (por código o nombre). Si es **pesable** se escribe el peso en gramos (100 g a 50 kg) y el sistema **calcula el precio** y el precio por kg. Muestra una **vista previa** de la etiqueta y la **imprime** en la impresora térmica **SCH-370B** (etiqueta de 54 × 43 mm). Detalle: [`docs/etiquetas.md`](docs/etiquetas.md).
+
+### 7. Cosas que pasan por detrás
+- **Registro de auditoría:** cada alta, edición, borrado, ajuste de stock, carga masiva e impresión queda anotado (quién, qué y cuándo) en la base de datos.
+- **Seguridad:** contraseña guardada con hash argon2id, tokens JWT, límite de intentos de login, validación estricta de todo lo que entra, protección contra archivos Excel maliciosos.
+- **Libro de stock:** el stock de cada producto es la suma de movimientos inmutables (ingresos y ajustes), así siempre se puede explicar de dónde sale cada número.
+
+### Todavía no disponible
+| Pantalla / función | Estado |
 |---|---|
-| **Panel principal** | Métricas de ventas del mes y comparativa con el mes anterior. Ranking de productos más vendidos (última semana, mes o año). Slider de productos destacados con su stock actual. |
-| **Ventas** | Listado de todas las ventas. Detalle de cada venta por número de ticket, con el ticket o factura y los productos vendidos. |
-| **Ingresos de stock** | Listado de ingresos. Carga manual de nuevo stock con precio de costo, fecha, cantidad y distribuidor. |
-| **Productos** | Catálogo con alta, edición y marcado de "destacado". Esta página no la pidió el cliente y hay que confirmarla con él. |
+| **Panel principal** (métricas de ventas, ranking, destacados) | Pantalla vacía ("Contenido pendiente") |
+| **Ventas** (listado y detalle de tickets) | Pantalla vacía; falta definir el flujo con la ticketera |
+| **Ingresos de stock** (historial) | Los ingresos se guardan, pero aún no hay pantalla para verlos |
+| **Buscador de la barra superior** | Está el campo, pero no hace nada todavía |
+| Categorías, fotos de producto, productos destacados | No implementado |
 
-## Modelo de datos
+Las pantallas incompletas se pueden ocultar con las *feature flags* de [`frontend/src/features.ts`](frontend/src/features.ts).
 
-- **Producto:** nombre, foto, precio, stock disponible y fecha del último ingreso.
-- **Ticket (venta):** foto o PDF del ticket, fecha y hora, productos vendidos y precio final.
-- **Ingreso de stock:** nombre del stock, fecha y hora, precio de costo, distribuidor y cantidad.
+---
 
-### Reglas de negocio
+## Cómo está armado
 
-1. No se puede cargar dos veces el mismo producto, salvo que sea una oferta.
-2. Un mismo producto puede tener varios ingresos de stock. Se distinguen por distribuidor y fecha/hora.
-3. Cada ticket es único por su número.
+```
+┌──────────────┐   /api/v1 (JSON)    ┌────────────────────┐        ┌────────────┐
+│  Frontend    │ ──────────────────▶ │  Backend (API)     │ ─────▶ │ PostgreSQL │
+│  React + Vite│ ◀────────────────── │  Node + Fastify    │        └────────────┘
+└──────────────┘                     │                    │ ─────▶ Impresora SCH-370B
+                                     └────────────────────┘        (spooler de Windows)
+```
 
-## Diseño
+Es un **monolito**: en producción local la propia API también entrega la web, así que todo corre en un solo proceso.
 
-Mock en Figma: https://www.figma.com/design/ZJ59ZvfQZBD7DYpyekeZiH
-
-El mock es estático y solo de escritorio (1440 px). Tiene 4 pantallas: Panel principal, Ventas, Ingresos de stock y Productos.
-
-- **Estilo:** cálido y artesanal.
-- **Paleta:** fondo crema `#F7F1E3`, verde bosque `#23483A` como color principal, mostaza `#E3A82B` como acento y ciruela `#7B2D4E` para alertas.
-- **Tipografía:** Fraunces para títulos y DM Sans para la interfaz.
-
-## Decisiones tomadas
-
-- **Ventas:** se registran automáticamente desde un flujo de caja/POS. La ticketera genera la factura y la venta se registra en la app a partir de ella.
-- **Ticket/factura:** lo genera la ticketera, no el sistema. El flujo de comunicación entre la ticketera y la app se define más adelante.
-- **Autenticación:** un único usuario administrador, con autenticación por tokens y siguiendo las buenas prácticas de seguridad para contraseñas y sesiones.
-- **Categorías:** cada producto nuevo se carga con una o más categorías. Son únicas y no distinguen mayúsculas, minúsculas ni acentos, para evitar duplicados por errores de tipeo.
-- **Responsive:** la interfaz tiene que funcionar en celulares, principalmente Android.
-- **Arquitectura:** monolito, no microservicios.
-- **Foco actual:** el frontend, en React.
-
-## Pendiente de definir
-
-- Stock agotado: qué pasa con los productos sin stock (la respuesta del cliente quedó incompleta).
-- Stock bajo: por ahora no se muestra información de stock bajo.
-- Ofertas: producto duplicado o descuento sobre el producto base.
-- Costo y margen: si se registra el costo para calcular ganancia.
-- Unidades de medida (kg, unidades, frascos) y si admiten decimales.
-- Formato de comunicación con la ticketera.
+| Carpeta | Contenido |
+|---|---|
+| [`backend/`](backend) | API (Node 24, Fastify, TypeScript, PostgreSQL). Código en `backend/src`, pruebas en `backend/test`. |
+| [`frontend/`](frontend) | Aplicación web (React 19, TypeScript, Vite). |
+| [`despliegue/`](despliegue) | Instalador y scripts para la PC del cliente (Windows). |
+| [`docs/`](docs) | Documentación (ver índice abajo). |
 
 ## Documentación
 
-- [`context.md`](context.md): requisitos originales del cliente.
-- [`CONTEXTO_PROYECTO.md`](CONTEXTO_PROYECTO.md): documento de traspaso completo, con decisiones de diseño, entidades sugeridas y endpoints.
+Empezá por [`docs/README.md`](docs/README.md), que tiene el índice completo. Lo principal:
+
+| Documento | Para qué sirve |
+|---|---|
+| [`docs/modelo-de-datos.md`](docs/modelo-de-datos.md) | Todos los objetos, atributos y reglas de datos (tablas, campos de la API, estados). |
+| [`docs/api.md`](docs/api.md) | Referencia de cada endpoint y de los códigos de error. |
+| [`docs/backend/`](docs/backend) | Explicación archivo por archivo del backend. |
+| [`docs/frontend.md`](docs/frontend.md) | Explicación archivo por archivo del frontend. |
+| [`docs/carga-productos.md`](docs/carga-productos.md) · [`docs/etiquetas.md`](docs/etiquetas.md) | Requisitos y reglas de carga de productos y de etiquetas. |
+| [`despliegue/GUIA-INSTALACION.md`](despliegue/GUIA-INSTALACION.md) | Instalación en la PC del cliente. |
+
+## Desarrollo
+
+Requisitos: **Node.js 24**, **Docker** (solo para la base de datos de desarrollo).
+
+```powershell
+# 1) Base de datos (PostgreSQL 17 en localhost:55432)
+cd backend
+npm install
+docker compose up -d db
+
+# 2) Configuración: copiar .env.example a .env y completar JWT_SECRET y ADMIN_PASSWORD_HASH
+copy .env.example .env
+npx tsx src/auth/hash-cli.ts "una-clave-de-12-o-mas-caracteres"   # imprime el hash para ADMIN_PASSWORD_HASH
+
+# 3) API en http://localhost:3000 (aplica las migraciones al iniciar)
+npm run dev
+
+# 4) Web en http://localhost:5173 (en otra terminal; redirige /api a la API)
+cd ../frontend
+npm install
+npm run dev
+```
+
+| Comando | Dónde | Qué hace |
+|---|---|---|
+| `npm test` | `backend` | Pruebas unitarias, de integración y de seguridad (sin Docker usa PGlite, Postgres en memoria). |
+| `npm run test:perf` | `backend` | Pruebas de rendimiento (escribe `perf-report.md`). |
+| `npm run typecheck` | `backend` | Chequeo de tipos. |
+| `npm run build` | `frontend` | Compila la web a `frontend/dist`. |
+| `npm run lint` | `frontend` | Revisión de código con oxlint. |
+
+## Instalación en la PC del cliente
+
+Resumen: el cliente instala **Node.js 24 LTS** y **PostgreSQL 17**, descomprime `DonAntonio.zip` en `C:\DonAntonio` y hace doble clic en `despliegue\1_INSTALAR.bat`. Después usa el ícono **Don Antonio** del Escritorio. Guía completa, copias de seguridad y solución de problemas: [`despliegue/GUIA-INSTALACION.md`](despliegue/GUIA-INSTALACION.md).
+
+## Decisiones de diseño vigentes
+
+- **Un solo administrador**, configurado por variables de entorno (no hay tabla de usuarios todavía).
+- **Dinero** en `NUMERIC(12,2)` en la base y en **centavos enteros** al calcular etiquetas; nunca decimales binarios.
+- **Borrado lógico** (`deleted_at`) para no romper el historial.
+- **Código de producto** autogenerado (`P-000123`) salvo que se cargue uno propio desde Excel.
+- Diseño visual: fondo crema `#F7F1E3`, verde bosque `#23483A`, mostaza `#E3A82B`, ciruela `#7B2D4E`; títulos en Fraunces y texto en DM Sans. Mock en [Figma](https://www.figma.com/design/ZJ59ZvfQZBD7DYpyekeZiH).
+- Pendientes de definir con el cliente: stock agotado/bajo, forma de las ofertas, unidades de medida, formato de comunicación con la ticketera. Ver [`docs/CONTEXTO_PROYECTO.md`](docs/CONTEXTO_PROYECTO.md).

@@ -1,3 +1,4 @@
+/** Autenticación de rutas privadas: exige `Authorization: Bearer <accessToken>` válido del administrador. */
 import type { FastifyRequest } from 'fastify'
 import { unauthorized } from '../errors.js'
 
@@ -6,6 +7,7 @@ declare module 'fastify' {
   interface FastifyRequest { admin: string }
 }
 
+/** Crea el hook que verifica el token (firma, vencimiento, tipo `access` y usuario) y deja el usuario en `req.admin`. */
 export function makeAuthenticate(verify: (token: string) => { sub?: string; typ?: string }, adminUsername: string) {
   return async (req: FastifyRequest) => {
     const m = /^Bearer ([\w-]+\.[\w-]+\.[\w-]+)$/.exec(req.headers.authorization ?? '')
