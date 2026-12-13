@@ -1,0 +1,5 @@
+import argon2 from 'argon2'
+
+const pw = process.argv[2]
+if (!pw || pw.length < 12) { console.error('Uso: npx tsx src/auth/hash-cli.ts "<clave de al menos 12 caracteres>"'); process.exit(1) }
+console.log(await argon2.hash(pw, { type: argon2.argon2id }))

@@ -1,0 +1,72 @@
+import type { Queryable } from '../../db/db.js'
+import { normalizeKey } from '../../domain/normalize.js'
+import type { ProductInput } from '../../domain/validation.js'
+
+export interface ProductRow {
+  id: string | number
+  code: string
+  name: string
+  brand: string
+  kind: 'pesable' | 'unitario'
+  price_unit: string | null
+  price_100g: string | null
+  price_250g: string | null
+  cost_price: string
+  stock: number
+  is_offer: boolean
+}
+
+const num = (v: string | null) => (v === null ? null : Number(v))
+
+export const toDto = (r: ProductRow) => ({
+  codigo: r.code, nombre: r.name, marca: r.brand, tipo: r.kind,
+  precio: num(r.price_unit), precio_100g: num(r.price_100g), precio_250g: num(r.price_250g),
+  precio_costo: Number(r.cost_price), stock: r.stock, es_oferta: r.is_offer,
+})
+
+export async function findActiveForUpdate(q: Queryable, code: string): Promise<ProductRow | undefined> {
+  const r = await q.query<ProductRow>('SELECT * FROM products WHERE code = $1 AND deleted_at IS NULL FOR UPDATE', [code])
+  return r.rows[0]
+}
+
+export async function upsertDistributor(q: Queryable, name: string | null): Promise<number | null> {
+  if (!name) return null
+  const r = await q.query<{ id: string }>(
+    `INSERT INTO distributors (name, name_key) VALUES ($1, $2)
+     ON CONFLICT (name_key) DO UPDATE SET name = distributors.name RETURNING id`, [name, normalizeKey(name)])
+  return Number(r.rows[0]!.id)
+}
+
+export async function insertEntry(q: Queryable, e: {
+  productId: number | string; distributorId: number | null; delta: number; unitCost: string
+  source: 'manual' | 'import' | 'adjustment'; batchId?: string | null
+}) {
+  await q.query(
+    `INSERT INTO stock_entries (product_id, distributor_id, delta, unit_cost, source, import_batch_id)
+     VALUES ($1, $2, $3, $4, $5, $6)`, [e.productId, e.distributorId, e.delta, e.unitCost, e.source, e.batchId ?? null])
+}
+
+/** Inserta un producto nuevo con código autogenerado. Lanza 23505 si choca nombre+marca. */
+export async function insertProduct(q: Queryable, p: ProductInput): Promise<{ id: number; code: string }> {
+  const r = await q.query<{ id: string; code: string }>(
+    `INSERT INTO products (code, name, brand, name_key, brand_key, kind, price_unit, price_100g, price_250g,
+                           cost_price, stock, is_offer, last_entry_at)
+     VALUES ('P-' || lpad(nextval('product_code_seq')::text, 6, '0'), $1, $2, $3, $4, $5::product_kind, $6, $7, $8, $9,
+             $10::int, $11, CASE WHEN $10::int > 0 THEN now() END)
+     RETURNING id, code`,
+    [p.nombre, p.marca, normalizeKey(p.nombre), normalizeKey(p.marca), p.tipo, p.precio, p.precio_100g, p.precio_250g,
+     p.precio_costo, p.cantidad, p.es_oferta])
+  return { id: Number(r.rows[0]!.id), code: r.rows[0]!.code }
+}
+
+/** Actualiza el catálogo de un producto y le suma `p.cantidad` al stock. Devuelve el stock resultante. */
+export async function updateProductAddStock(q: Queryable, id: number | string, p: ProductInput): Promise<number> {
+  const r = await q.query<{ stock: number }>(
+    `UPDATE products SET name=$2, brand=$3, name_key=$4, brand_key=$5, kind=$6::product_kind, price_unit=$7,
+            price_100g=$8, price_250g=$9, cost_price=$10, is_offer=$11, stock = stock + $12::int,
+            last_entry_at = CASE WHEN $12::int > 0 THEN now() ELSE last_entry_at END, updated_at = now()
+     WHERE id=$1 RETURNING stock`,
+    [id, p.nombre, p.marca, normalizeKey(p.nombre), normalizeKey(p.marca), p.tipo, p.precio, p.precio_100g,
+     p.precio_250g, p.precio_costo, p.es_oferta, p.cantidad])
+  return r.rows[0]!.stock
+}

@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest'
+import { parseProductsFile, ExcelError } from '../../src/excel/parse.js'
+import { buildXlsx, HEADERS, pesoRow, sheet, unitRow, type Cell } from '../helpers/xlsx.js'
+
+const parse = (rows: Cell[][], maxRows = 5000) => buildXlsx(rows).then((b) => parseProductsFile(b, { maxRows }))
+const fail = async (p: Promise<unknown>) => (await p.then(() => null, (e) => e)) as ExcelError
+
+describe('parseProductsFile', () => {
+  it('lee filas con el número de fila real de Excel y valores crudos por columna', async () => {
+    const { rows } = await parse(sheet(unitRow('A1'), pesoRow('B2')))
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.row).toBe(2)
+    expect(rows[0]!.raw).toMatchObject({ codigo: 'A1', tipo: 'unitario', precio: 1000, cantidad: 5, distribuidor: 'Sur' })
+    expect(rows[1]!.row).toBe(3)
+    expect(rows[1]!.raw).toMatchObject({ codigo: 'B2', tipo: 'pesable', precio_100g: 800 })
+  })
+
+  it('tolera encabezados con mayúsculas, tildes, espacios y guiones', async () => {
+    const header = ['Código', 'NOMBRE', 'Marca', 'Tipo', 'Precio', 'Precio 100g', 'precio-250g', 'Precio Costo', 'Cantidad']
+    const { rows } = await parse([header, ['A1', 'X', 'M', 'pesable', null, 1, 2, 3, 4]])
+    expect(rows[0]!.raw).toMatchObject({ codigo: 'A1', precio_100g: 1, precio_250g: 2, precio_costo: 3, cantidad: 4 })
+  })
+
+  it('omite filas vacías y columnas desconocidas, y conserva la numeración', async () => {
+    const { rows } = await parse([[...HEADERS, 'comentarios'], [], [...unitRow('A1'), 'hola'], [null, null], [...unitRow('A2'), 'x']])
+    expect(rows.map((r) => r.row)).toEqual([3, 5])
+    expect(rows[0]!.raw).not.toHaveProperty('comentarios')
+  })
+
+  it('usa el valor en caché de una fórmula (no la evalúa) y el texto de celdas enriquecidas', async () => {
+    const { rows } = await parse(sheet(unitRow('A1', { precio: { formula: 'SUM(1,2)', result: 3 }, nombre: { formula: 'HYPERLINK("http://x","y")', result: 'y' } })))
+    expect(rows[0]!.raw.precio).toBe(3)
+    expect(rows[0]!.raw.nombre).toBe('y')
+  })
+
+  it('solo lee la primera hoja', async () => {
+    const buf = await buildXlsx(sheet(unitRow('A1')), { extraSheets: [sheet(unitRow('Z9'))] })
+    expect((await parseProductsFile(buf, { maxRows: 100 })).rows).toHaveLength(1)
+  })
+
+  it('falta una columna requerida ⇒ MISSING_COLUMN con la lista', async () => {
+    const e = await fail(parse([['codigo', 'nombre'], ['A', 'B']]))
+    expect(e).toBeInstanceOf(ExcelError)
+    expect(e.code).toBe('MISSING_COLUMN')
+    expect(e.message).toContain('marca')
+    expect(e.message).toContain('cantidad')
+  })
+
+  it('sin datos ⇒ EMPTY_FILE', async () => {
+    expect((await fail(parse([HEADERS as Cell[]]))).code).toBe('EMPTY_FILE')
+    expect((await fail(parse([]))).code).toBe('EMPTY_FILE')
+  })
+
+  it('más filas que el máximo ⇒ TOO_MANY_ROWS', async () => {
+    const e = await fail(parse(sheet(unitRow('A1'), unitRow('A2'), unitRow('A3')), 2))
+    expect(e.code).toBe('TOO_MANY_ROWS')
+  })
+
+  it('un archivo que no es xlsx ⇒ NOT_XLSX', async () => {
+    expect((await fail(parseProductsFile(Buffer.from('<html>hola</html>'), { maxRows: 10 }))).code).toBe('NOT_XLSX')
+    expect((await fail(parseProductsFile(Buffer.alloc(0), { maxRows: 10 }))).code).toBe('NOT_XLSX')
+  })
+})

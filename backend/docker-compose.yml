@@ -1,0 +1,15 @@
+services:
+  db:
+    image: postgres:17-alpine   # multi-arch (sirve también para la VM ARM de Oracle)
+    environment:
+      POSTGRES_USER: donantonio
+      POSTGRES_PASSWORD: donantonio
+      POSTGRES_DB: donantonio
+    ports: ["127.0.0.1:55432:5432"] 
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U donantonio"]
+      interval: 5s
+      retries: 10
+volumes:
+  pgdata:

@@ -1,0 +1,45 @@
+export interface Config {
+  nodeEnv: 'development' | 'test' | 'production'
+  port: number
+  databaseUrl: string
+  jwtSecret: string
+  corsOrigins: string[]
+  adminUsername: string
+  adminPasswordHash: string
+  importMaxRows: number
+  importMaxFileBytes: number
+  accessTokenTtl: string
+  refreshTokenTtlSeconds: number
+  loginRateLimitMax: number
+  globalRateLimitMax: number
+}
+
+function int(name: string, def: number, env: NodeJS.ProcessEnv): number {
+  const raw = env[name]
+  if (raw === undefined || raw === '') return def
+  const n = Number(raw)
+  if (!Number.isInteger(n) || n <= 0) throw new Error(`Variable de entorno ${name} inválida`)
+  return n
+}
+
+export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
+  const nodeEnv = (env.NODE_ENV ?? 'development') as Config['nodeEnv']
+  const jwtSecret = env.JWT_SECRET ?? ''
+  if (jwtSecret.length < 32) throw new Error('JWT_SECRET debe tener al menos 32 caracteres')
+  if (!env.DATABASE_URL) throw new Error('Falta DATABASE_URL')
+  return {
+    nodeEnv,
+    port: int('PORT', 3000, env),
+    databaseUrl: env.DATABASE_URL,
+    jwtSecret,
+    corsOrigins: (env.CORS_ORIGINS ?? '').split(',').map((s) => s.trim()).filter(Boolean),
+    adminUsername: env.ADMIN_USERNAME ?? 'admin',
+    adminPasswordHash: env.ADMIN_PASSWORD_HASH ?? '',
+    importMaxRows: int('IMPORT_MAX_ROWS', 5000, env),
+    importMaxFileBytes: int('IMPORT_MAX_FILE_BYTES', 2 * 1024 * 1024, env),
+    accessTokenTtl: env.ACCESS_TOKEN_TTL ?? '15m',
+    refreshTokenTtlSeconds: int('REFRESH_TOKEN_TTL_SECONDS', 7 * 24 * 3600, env),
+    loginRateLimitMax: int('LOGIN_RATE_LIMIT_MAX', 5, env),
+    globalRateLimitMax: int('RATE_LIMIT_MAX', 600, env),
+  }
+}
