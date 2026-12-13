@@ -28,6 +28,8 @@ Quién implementa cada ruta: auth → [`modules/auth/routes.ts`](../backend/src/
 | 415 | `UNSUPPORTED_FILE` | El archivo no es un `.xlsx` válido. |
 | 422 | `AMBIGUOUS_PRODUCT` | Hay varios productos con ese nombre (etiquetas). |
 | 422 | `STOCK_ADJUST_NOT_ALLOWED` | Ajuste manual de stock sobre un unitario. |
+| 422 | `REDUCE_STOCK_NOT_ALLOWED` / `NO_STOCK` | "Reducir stock" sobre un unitario / sobre un fiambre sin stock. |
+| 422 | `INSUFFICIENT_STOCK` | Una venta pide más unidades de un unitario que las disponibles (no se guarda nada). |
 | 422 | `MISSING_COLUMN`, `EMPTY_FILE`, `TOO_MANY_ROWS`, `TOO_LARGE_UNCOMPRESSED`, `PARSE_FAILED` | Problemas del archivo Excel (ver [carga masiva](backend/carga-masiva.md)). |
 | 429 | `RATE_LIMITED` | Demasiadas solicitudes. |
 | 502 | `PRINTER_ERROR` | No se pudo imprimir la etiqueta. |
@@ -72,6 +74,7 @@ El objeto producto de las respuestas: `{codigo, nombre, marca, descripcion, cate
 | `GET /products/suggest?q=` | Autocompletado: hasta 10 productos; primero los que **empiezan** con el texto. Respuesta `{items[]}`. |
 | `PATCH /products/:codigo` | Edita campos del catálogo (todos opcionales, al menos uno): `nombre, marca, descripcion, categoria, precio, precio_100g, precio_250g, precio_costo, es_oferta` (`descripcion: null` la borra). No cambia `stock` ni `codigo`. Si la nueva categoría cambia la forma de venta (por unidad ↔ Fiambres) hay que enviar los precios que corresponden a ella. Respuesta `{codigo}`. |
 | `PATCH /products/:codigo/stock` `{stock}` | Fija el stock a mano. **Solo pesables** (422 si es unitario). Registra un movimiento de ajuste. |
+| `POST /products/:codigo/reduce-stock` | **Fiambre vendido entero:** baja 1 pieza del stock y la registra (movimiento `whole_unit`). **Solo pesables** (422 `REDUCE_STOCK_NOT_ALLOWED` si es unitario, 422 `NO_STOCK` si el stock es 0). Respuesta `{codigo, stock}`. |
 | `DELETE /products` `{codes: [...]}` | Borrado lógico de 1 a 500 códigos. Respuesta `{deleted[], warnings[]}`: los códigos inexistentes no fallan, vuelven en `warnings`. |
 
 ## Carga masiva (`/imports/products`)
@@ -93,6 +96,18 @@ Cuerpo de ambas: `{codigo?, nombre?, peso_g?}` (al menos uno). Se identifica el 
 |---|---|
 | `POST /labels/preview` | Calcula sin imprimir. Respuesta `{codigo, nombre, tipo, peso_g, precio, precio_kg, svg}`. En un pesable sin `peso_g` devuelve solo el producto (`precio`, `precio_kg` y `svg` en `null`). |
 | `POST /labels` | Calcula e imprime. Respuesta `{codigo, nombre, peso_g, precio, precio_kg, impreso: true}`. 502 si la impresora falla. |
+
+## Ventas (`/sales`)
+
+Ventas manuales, sin facturación. **No se editan** (no hay `PATCH`/`PUT`). El objeto venta: `{id, fecha, productos, precios, items[], total, forma_pago, pago_cliente, vuelto}`. `id` es `V-000123`; `productos` es `{codigo: cantidad}` y `precios` `{codigo: precio}`; `items[]` trae el detalle `{codigo, nombre, tipo, cantidad, precio_unitario, subtotal}`. `cantidad` son **unidades** en unitarios y **gramos** en fiambres; en un fiambre `precio_unitario` es el precio de toda la línea. Los precios se guardan al momento de la venta.
+
+| Ruta | Descripción |
+|---|---|
+| `POST /sales` | Cuerpo: `{items: [{codigo, cantidad}], forma_pago: "efectivo"\|"transferencia"\|"debito", pago_cliente?}`. `pago_cliente` es obligatorio solo en efectivo y debe ser ≥ al total; el `vuelto` lo calcula el servidor. Unitarios: baja el stock (422 `INSUFFICIENT_STOCK` si no alcanza). Fiambres: peso en gramos (100 a 50.000), precio por tramo como en las etiquetas, **sin** descontar stock. Todo en una transacción. |
+| `GET /sales?limit=&offset=` | Historial paginado (más nuevas primero, sin las borradas). `limit` 1–200 (50 por defecto). `{items[], total}`. |
+| `DELETE /sales/:id` | Borrado lógico (la reconfirmación la pide el frontend). Devuelve al stock las unidades de los unitarios (movimiento `sale_reversal`); los fiambres no se tocan. `{id, unidades_devueltas}`. |
+| `GET /sales/stats` | Últimos 30 días (con hoy, hora de Buenos Aires): `{desde, hasta, total, ventas, ticket_promedio, serie[30]: {fecha, total, ventas}, mas_vendidos[5]: {codigo, nombre, tipo, cantidad, facturacion}}`. El ranking es por facturación. |
+| `GET /sales/export` | Descarga `historial-de-ventas.xlsx` con todas las ventas no borradas (una fila por venta). |
 
 ## Salud
 `GET /health` (sin sesión) → `{status: "ok", db: "up"}`. Falla con 500 si no hay conexión con la base.

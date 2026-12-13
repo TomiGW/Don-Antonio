@@ -45,11 +45,17 @@ Se elige el producto (por código o nombre). Si es **pesable** se escribe el pes
 - **Seguridad:** contraseña guardada con hash argon2id, tokens JWT, límite de intentos de login, validación estricta de todo lo que entra, protección contra archivos Excel maliciosos.
 - **Libro de stock:** el stock de cada producto es la suma de movimientos inmutables (ingresos y ajustes), así siempre se puede explicar de dónde sale cada número.
 
+### 8. Registrar ventas (pantalla *Ventas*)
+- **Nueva venta:** se arma el carrito (producto por nombre o código), se elige la forma de pago (efectivo, transferencia o débito) y, en efectivo, con cuánto paga el cliente (se calcula el vuelto). Los productos **por unidad** descuentan stock (no deja vender más de lo disponible); los **fiambres** se cargan por peso en gramos, con el mismo precio que las etiquetas, y **no** descuentan stock.
+- **Historial:** una fila por venta con id (`V-000123`), fecha, productos y cantidades, precio de cada uno, precio final, forma de pago, pago y devolución. Las ventas **no se editan**. Eliminar una venta pide reconfirmación y devuelve al stock las unidades de los productos por unidad.
+- **Reducir stock (Fiambres):** en la tarjeta de cada fiambre, el botón baja 1 pieza entera del stock y queda registrado.
+
+### 9. Panel principal
+Ventas de los **últimos 30 días** (total, cantidad, ticket promedio, gráfico por día), **productos más vendidos** (por facturación) y botón para **exportar todo el historial de ventas a Excel**.
+
 ### Todavía no disponible
 | Pantalla / función | Estado |
 |---|---|
-| **Panel principal** (métricas de ventas, ranking, destacados) | Pantalla vacía ("Contenido pendiente") |
-| **Ventas** (listado y detalle de tickets) | Pantalla vacía; falta definir el flujo con la ticketera |
 | **Ingresos de stock** (historial) | Los ingresos se guardan, pero aún no hay pantalla para verlos |
 | **Buscador de la barra superior** | Está el campo, pero no hace nada todavía |
 | Categorías, fotos de producto, productos destacados | No implementado |

@@ -79,6 +79,22 @@ Un artículo del catálogo. Es lo que se lista, edita, elimina y etiqueta.
 
 Un mismo producto puede tener muchos ingresos; se distinguen por distribuidor y fecha/hora (requisito del cliente).
 
+Orígenes (`source`): `manual`, `import` (ingresos, siempre positivos), `adjustment` (ajuste manual de pesables), `sale` (venta de un unitario, negativo), `sale_reversal` (devolución al borrar una venta, positivo) y `whole_unit` (fiambre vendido entero con *Reducir stock*, −1). Solo `manual` e `import` deben ser positivos (restricción `stock_entries_delta_sign`).
+
+## Venta (`sales`) y línea de venta (`sale_items`)
+
+Una venta manual, sin facturación (migración `003_sales.sql`). **No se edita**; borrarla es lógico (`deleted_at`) y devuelve al stock las unidades de los unitarios.
+
+| Campo API | Columna | Descripción y reglas |
+|---|---|---|
+| `id` | `code` | `V-000123` (secuencia `sale_code_seq`), único. |
+| `fecha` | `sold_at` | Cuándo se registró. |
+| `total` | `total` | Precio final (`NUMERIC(12,2)`), suma de las líneas. |
+| `forma_pago` | `payment_method` | `efectivo`, `transferencia` o `debito`. |
+| `pago_cliente`, `vuelto` | `amount_paid`, `change_given` | Solo en efectivo (restricción `sales_cash_fields`): `pago ≥ total` y `vuelto = pago − total`; en las demás formas son nulos. |
+
+`sale_items`: `product_id`, `product_code` y `product_name` (copias del momento), `kind`, `quantity` (**unidades** en unitarios, **gramos** en fiambres), `unit_price` (precio por unidad; en fiambres el precio calculado de la línea) y `line_total`. Se guarda el precio vigente en la venta: editar el producto después no la modifica.
+
 ## Distribuidor (`distributors`)
 
 Proveedor de los productos. Se crea solo al cargar stock con un distribuidor nuevo.
@@ -116,7 +132,7 @@ Una fila por acción del administrador, escrita en la misma transacción que el 
 | `action` | Qué pasó (lista abajo). |
 | `detail` | JSON con datos de la acción (código, cantidades, huella del archivo...). Nunca guarda contraseñas ni tokens. |
 
-Acciones: `product.create`, `product.stock_add`, `product.edit`, `product.stock_adjust`, `product.delete`, `import.dry_run`, `import.commit`, `import.cancel`, `label.print`.
+Acciones: `product.create`, `product.stock_add`, `product.edit`, `product.stock_adjust`, `product.whole_unit_sold`, `product.delete`, `sale.create`, `sale.delete`, `import.dry_run`, `import.commit`, `import.cancel`, `label.print`.
 
 ## Control de migraciones (`schema_migrations`)
 
@@ -142,4 +158,4 @@ Un **access token** JWT (15 min, se envía en `Authorization: Bearer`) y un **re
 ---
 
 ## Datos previstos pero todavía sin implementar
-Ventas/tickets, ítems de venta, fotos de producto, categorías y productos destacados. Están descriptos como sugerencia en [`CONTEXTO_PROYECTO.md`](CONTEXTO_PROYECTO.md) (§5).
+Tickets/facturas (archivo), fotos de producto y productos destacados. Están descriptos como sugerencia en [`CONTEXTO_PROYECTO.md`](CONTEXTO_PROYECTO.md) (§5).

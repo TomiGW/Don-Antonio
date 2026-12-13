@@ -80,6 +80,10 @@ export const editProduct = (codigo: string, fields: ProductoEdit) =>
 export const adjustStock = (codigo: string, stock: number) =>
   api<{ codigo: string; stock: number }>('PATCH', `/products/${encodeURIComponent(codigo)}/stock`, { stock })
 
+/** "Reducir stock" de un fiambre: se vendió una pieza entera, baja 1 del stock. */
+export const reduceStock = (codigo: string) =>
+  api<{ codigo: string; stock: number }>('POST', `/products/${encodeURIComponent(codigo)}/reduce-stock`)
+
 /** Borrado lógico de uno o varios productos por código. */
 export const deleteProducts = (codes: string[]) =>
   api<{ deleted: string[]; warnings: { codigo: string; message: string }[] }>('DELETE', '/products', { codes })

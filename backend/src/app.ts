@@ -14,6 +14,7 @@ import { productRoutes } from './modules/products/routes.js'
 import { categoryRoutes } from './modules/categories/routes.js'
 import { importRoutes } from './modules/imports/routes.js'
 import { labelRoutes } from './modules/labels/routes.js'
+import { saleRoutes } from './modules/sales/routes.js'
 import { registerFrontend } from './frontend.js'
 import { createPrinter, type Printer } from './printing/printer.js'
 
@@ -61,6 +62,7 @@ export async function buildApp({ db, config, logStream, printer }: AppDeps): Pro
       await priv.register(productRoutes, { db })
       await priv.register(importRoutes, { db, config })
       await priv.register(labelRoutes, { db, printer: printer ?? createPrinter(config) })
+      await priv.register(saleRoutes, { db })
     })
   }, { prefix: '/api/v1' })
 

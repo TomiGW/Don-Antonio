@@ -55,6 +55,10 @@ export async function productRoutes(app: FastifyInstance, opts: { db: Db }) {
     },
   }, async (req) => service.adjustStock(db, req.admin, codeParam(req), (req.body as { stock: number }).stock))
 
+  // Fiambre vendido entero: baja 1 pieza del stock.
+  app.post('/products/:codigo/reduce-stock', { schema: { params: codigoParam } },
+    async (req) => service.reduceWholeUnit(db, req.admin, codeParam(req)))
+
   app.patch('/products/:codigo', {
     schema: { params: codigoParam, body: { type: 'object', additionalProperties: false, minProperties: 1, properties: catalogFields } },
   }, async (req) => service.editProduct(db, req.admin, codeParam(req), req.body as Record<string, unknown>))

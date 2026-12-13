@@ -35,6 +35,7 @@ src/
 | `categories.ts` | `listCategories` y `createCategory` (tipo `Categoria`). |
 | `products.ts` | Funciones de productos y carga masiva (`listProducts`, `suggestProducts`, `loadProduct`, `editProduct`, `adjustStock`, `deleteProducts`, `dryRunImport`, `commitImport`, `cancelImport`, `downloadTemplate`) y los tipos `Producto`, `ProductoInput`, `DryRunResult`, etc. `clean()` quita los campos vacíos para que el backend responda "falta el dato" y no "valor incorrecto". También el **aviso global** `notifyProductsChanged` / `onProductsChanged`: tras cargar, editar, importar o eliminar, el listado se recarga solo. |
 | `labels.ts` | `previewLabel`, `printLabel` y las constantes del rango de peso. |
+| `sales.ts` | Ventas: `listSales`, `createSale`, `deleteSale`, `getSalesStats`, `downloadSalesExport`, tipos `Venta`, `Stats`, y el aviso global `notifySalesChanged` / `onSalesChanged`. `products.ts` suma `reduceStock`. |
 
 ## `auth/AuthContext.tsx` — sesión
 `AuthProvider` guarda el token en memoria. Al cargar la página pide uno nuevo con la cookie de refresh (por eso hay un estado `loading`). Expone `login`, `logout` y `token` a través de `useAuth()`.
@@ -63,7 +64,11 @@ src/
 |---|---|
 | `Login.tsx` | Usuario y contraseña. Con sesión activa redirige al inicio. |
 | `Productos.tsx` | Catálogo en tarjetas: búsqueda con espera de 300 ms, paginación de 24, editar, eliminar uno o varios (modo *Seleccionar varios* con confirmación). Se recarga solo cuando otro pop up avisa que los productos cambiaron. Si al eliminar queda vacía la última página, retrocede. |
-| `Dashboard.tsx`, `Ventas.tsx` | Marcadores de posición ("Contenido pendiente"). |
+| `Ventas.tsx` | Historial en filas (id, fecha, productos y cantidades, precio de cada uno, total, forma de pago, pago y vuelto), paginado de a 20. **Nueva venta** abre `SaleFormModal`. **Eliminar** pide reconfirmación (avisa cuántas unidades vuelven al stock). No hay edición. |
+| `Dashboard.tsx` | Métricas de los últimos 30 días (total, cantidad de ventas, ticket promedio), gráfico de barras diarias en SVG, ranking de más vendidos por facturación y botón **Exportar historial completo (Excel)**. Se recarga con `onSalesChanged`. |
+
+`Productos.tsx` muestra el botón **Reducir stock** (con confirmación) en los productos pesables: baja 1 pieza entera del stock.
+`components/SaleFormModal.tsx`: carrito con autocompletado; unitarios en unidades (tope = stock), fiambres en gramos con el precio calculado por el backend (`previewLabel`); forma de pago y, en efectivo, "Paga con" con el vuelto en vivo.
 
 ## Cómo agregar una pantalla
 1. Crear `pages/NuevaPantalla.tsx` (usar `PageHead`).

@@ -86,11 +86,16 @@ export async function upsertDistributor(q: Queryable, name: string | null): Prom
 /** Agrega un movimiento al libro de stock (`stock_entries`). `delta` es positivo salvo en ajustes manuales. */
 export async function insertEntry(q: Queryable, e: {
   productId: number | string; distributorId: number | null; delta: number; unitCost: string
-  source: 'manual' | 'import' | 'adjustment'; batchId?: string | null
+  source: 'manual' | 'import' | 'adjustment' | 'sale' | 'sale_reversal' | 'whole_unit'; batchId?: string | null
 }) {
   await q.query(
     `INSERT INTO stock_entries (product_id, distributor_id, delta, unit_cost, source, import_batch_id)
      VALUES ($1, $2, $3, $4, $5, $6)`, [e.productId, e.distributorId, e.delta, e.unitCost, e.source, e.batchId ?? null])
+}
+
+/** Suma (o resta, si `delta` es negativo) unidades al stock del producto. No escribe el libro: el llamador agrega su `insertEntry`. */
+export async function addToStock(q: Queryable, id: number | string, delta: number) {
+  await q.query('UPDATE products SET stock = stock + $2, updated_at = now() WHERE id = $1', [id, delta])
 }
 
 /** Inserta un producto nuevo con código autogenerado. Lanza 23505 si choca nombre+marca. */

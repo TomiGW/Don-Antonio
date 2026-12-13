@@ -81,7 +81,7 @@ function parseText(value: unknown, maxLength: number): string | null {
 export const parseCategoryName = (value: unknown): string | null => parseText(value, MAX_CATEGORY_LENGTH)
 
 /** Devuelve el precio como string con 2 decimales (apto para NUMERIC) o `null` si es inválido. Acepta coma o punto. */
-function parseMoney(value: unknown): string | null {
+export function parseMoney(value: unknown): string | null {
   let amount: number
   if (typeof value === 'number') {
     const hasMoreThanCents = Math.abs(value * 100 - Math.round(value * 100)) > 1e-6

@@ -143,6 +143,25 @@ export async function adjustStock(db: Db, actor: string, codigo: string, newStoc
   })
 }
 
+/**
+ * "Reducir stock" de un Fiambre: se vendió una pieza entera (las ventas de fiambres son por peso y no descuentan stock).
+ * Baja 1 unidad y queda como movimiento `whole_unit` en el libro. Solo pesables y con stock disponible.
+ */
+export async function reduceWholeUnit(db: Db, actor: string, codigo: string) {
+  return db.tx(async (q) => {
+    const product = await repo.findActiveForUpdate(q, codigo)
+    if (!product) throw notFound(`El producto '${codigo}' no existe.`)
+    if (product.kind !== 'pesable') {
+      throw unprocessable('REDUCE_STOCK_NOT_ALLOWED', 'Reducir stock solo está disponible para productos pesables (fiambres).')
+    }
+    if (product.stock <= 0) throw unprocessable('NO_STOCK', 'No hay stock disponible para reducir.')
+    await repo.insertEntry(q, { productId: product.id, distributorId: null, delta: -1, unitCost: product.cost_price, source: 'whole_unit' })
+    await repo.addToStock(q, product.id, -1)
+    await audit(q, actor, 'product.whole_unit_sold', { codigo, anterior: product.stock, nuevo: product.stock - 1 })
+    return { codigo, stock: product.stock - 1 }
+  })
+}
+
 /** Borrado lógico (se conserva el historial). Los códigos que no existen no fallan: se informan en `warnings`. */
 export async function deleteProducts(db: Db, actor: string, codes: string[]) {
   if (!codes.every((c) => PRODUCT_CODE_RE.test(c))) throw invalidField('codigo')
