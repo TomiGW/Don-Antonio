@@ -1,0 +1,39 @@
+/** Cálculo del valor de una etiqueta. Toda la aritmética es en centavos enteros (nunca float de dinero). */
+
+export const MIN_WEIGHT_G = 100
+export const MAX_WEIGHT_G = 50_000
+/** Desde este peso se aplica el precio del tramo de 250 g. */
+export const TIER_250_FROM_G = 250
+
+export interface PricedProduct {
+  kind: 'pesable' | 'unitario'
+  price_unit: string | null
+  price_100g: string | null
+  price_250g: string | null
+}
+
+export interface LabelPrice {
+  /** Precio total en centavos. */
+  totalCents: number
+  /** Precio por kg en centavos (solo pesables). */
+  kgCents: number | null
+  /** Tramo aplicado (solo pesables). */
+  tier: 100 | 250 | null
+}
+
+const toCents = (v: string | null): number => Math.round(Number(v) * 100)
+
+export function calcLabelPrice(p: PricedProduct, pesoG?: number): LabelPrice {
+  if (p.kind === 'unitario') return { totalCents: toCents(p.price_unit), kgCents: null, tier: null }
+  if (pesoG === undefined) throw new Error('peso requerido para pesables')
+  const tier = pesoG >= TIER_250_FROM_G ? 250 : 100
+  const tierCents = toCents(tier === 250 ? p.price_250g : p.price_100g)
+  return {
+    totalCents: Math.round((pesoG * tierCents) / tier),
+    kgCents: tierCents * (1000 / tier),
+    tier,
+  }
+}
+
+/** Centavos → número con 2 decimales (para respuestas JSON). */
+export const centsToNumber = (c: number) => c / 100

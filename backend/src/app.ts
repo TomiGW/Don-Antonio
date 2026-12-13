@@ -11,10 +11,12 @@ import { makeAuthenticate } from './auth/guard.js'
 import { authRoutes } from './modules/auth/routes.js'
 import { productRoutes } from './modules/products/routes.js'
 import { importRoutes } from './modules/imports/routes.js'
+import { labelRoutes } from './modules/labels/routes.js'
+import { createPrinter, type Printer } from './printing/printer.js'
 
-export interface AppDeps { db: Db; config: Config; logStream?: NodeJS.WritableStream }
+export interface AppDeps { db: Db; config: Config; logStream?: NodeJS.WritableStream; printer?: Printer }
 
-export async function buildApp({ db, config, logStream }: AppDeps): Promise<FastifyInstance> {
+export async function buildApp({ db, config, logStream, printer }: AppDeps): Promise<FastifyInstance> {
   const app = Fastify({
     logger: config.nodeEnv === 'test' && !logStream ? false : {
       level: 'info',
@@ -52,6 +54,7 @@ export async function buildApp({ db, config, logStream }: AppDeps): Promise<Fast
     await api.register(authRoutes, { prefix: '/auth', config })
     await api.register(async (priv) => { await priv.register(productRoutes, { db })
       await priv.register(importRoutes, { db, config })
+      await priv.register(labelRoutes, { db, printer: printer ?? createPrinter(config) })
     })
   }, { prefix: '/api/v1' })
 
