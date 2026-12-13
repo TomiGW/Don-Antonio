@@ -42,6 +42,7 @@ npm run typecheck
 | `POST /imports/products/:batchId/commit` | Aplica el lote validado (no relee el archivo). Idempotente |
 | `DELETE /imports/products/:batchId` | Cancela el lote |
 | `GET /imports/products/template` | Plantilla Excel |
+| `POST /labels/preview` · `POST /labels` | Etiqueta de precio `{codigo?, nombre?, peso_g?}`: preview calcula; el segundo imprime en la SCH-370B. Ver [`docs/etiquetas.md`](../docs/etiquetas.md) |
 | `GET /health` | Liveness + DB |
 
 Campos de un producto: `codigo, nombre, marca, tipo (pesable|unitario), precio (unitario), precio_100g y precio_250g (pesable),

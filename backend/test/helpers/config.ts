@@ -15,5 +15,10 @@ export function testConfig(): Config {
     refreshTokenTtlSeconds: 7 * 24 * 3600,
     loginRateLimitMax: 5,
     globalRateLimitMax: 100_000,
+    printerDriver: 'none',
+    printerName: 'SCH-370B',
+    printerHost: '',
+    printerPort: 9100,
+    printerTimeoutMs: 1000,
   }
 }
