@@ -54,16 +54,23 @@ Quién implementa cada ruta: auth → [`modules/auth/routes.ts`](../backend/src/
 | `POST /auth/logout` | Borra la cookie. 204. |
 | `GET /auth/me` | `{username}` del token. |
 
-## Productos
-
-El objeto producto de las respuestas: `{codigo, nombre, marca, tipo, precio, precio_100g, precio_250g, precio_costo, stock, es_oferta}` (precios `null` cuando no aplican). Ver [`modelo-de-datos.md`](modelo-de-datos.md).
+## Categorías
 
 | Ruta | Descripción |
 |---|---|
-| `POST /products` | **Carga manual.** Cuerpo: `nombre, marca, tipo, precio*, precio_costo, cantidad, distribuidor?, es_oferta?, codigo?`. **Sin `codigo`** crea el producto (código autogenerado). **Con `codigo`** actualiza el catálogo del existente y **suma** `cantidad` al stock. Respuesta: `{codigo, accion: "created"\|"stock_added"\|"updated", stock}`. |
+| `GET /categories` | Lista de categorías en orden de creación: `{items: [{id, nombre, pesable}]}`. Hoy solo *Fiambres* es `pesable`. |
+| `POST /categories` `{nombre}` | Crea una categoría nueva **por unidad** (201 con `{id, nombre, pesable: false}`). El nombre es texto de hasta 40 caracteres, sin caracteres de control ni inicio de fórmula. 409 `DUPLICATE_CATEGORY` si ya existe (se compara sin tildes ni mayúsculas). La categoría queda disponible al instante para cargar productos y en la planilla de carga masiva. |
+
+## Productos
+
+El objeto producto de las respuestas: `{codigo, nombre, marca, descripcion, categoria, tipo, precio, precio_100g, precio_250g, precio_costo, stock, es_oferta}` (precios `null` cuando no aplican). `categoria` es el nombre de la categoría (`null` solo en productos viejos que todavía no tienen una) y `tipo` (`pesable` / `unitario`) **se deriva de la categoría**: Fiambres es pesable, todas las demás son por unidad. `tipo` ya no se envía. Ver [`modelo-de-datos.md`](modelo-de-datos.md).
+
+| Ruta | Descripción |
+|---|---|
+| `POST /products` | **Carga manual.** Cuerpo: `nombre, marca, categoria, descripcion?, precio*, precio_costo, cantidad, distribuidor?, es_oferta?, codigo?`. **Sin `codigo`** crea el producto (código autogenerado). **Con `codigo`** actualiza el catálogo del existente y **suma** `cantidad` al stock. Respuesta: `{codigo, accion: "created"\|"stock_added"\|"updated", stock}`. |
 | `GET /products?q=&limit=&offset=` | Listado paginado de activos, ordenado por nombre. `q` busca por nombre (sin tildes/mayúsculas) o por código (prefijo). `limit` 1–200 (50 por defecto). Respuesta: `{items[], total}`; cada ítem trae además `ultimo_ingreso`. |
 | `GET /products/suggest?q=` | Autocompletado: hasta 10 productos; primero los que **empiezan** con el texto. Respuesta `{items[]}`. |
-| `PATCH /products/:codigo` | Edita campos del catálogo (todos opcionales, al menos uno): `nombre, marca, tipo, precio, precio_100g, precio_250g, precio_costo, es_oferta`. No cambia `stock` ni `codigo`. Si cambia el `tipo` hay que enviar los precios del nuevo tipo. Respuesta `{codigo}`. |
+| `PATCH /products/:codigo` | Edita campos del catálogo (todos opcionales, al menos uno): `nombre, marca, descripcion, categoria, precio, precio_100g, precio_250g, precio_costo, es_oferta` (`descripcion: null` la borra). No cambia `stock` ni `codigo`. Si la nueva categoría cambia la forma de venta (por unidad ↔ Fiambres) hay que enviar los precios que corresponden a ella. Respuesta `{codigo}`. |
 | `PATCH /products/:codigo/stock` `{stock}` | Fija el stock a mano. **Solo pesables** (422 si es unitario). Registra un movimiento de ajuste. |
 | `DELETE /products` `{codes: [...]}` | Borrado lógico de 1 a 500 códigos. Respuesta `{deleted[], warnings[]}`: los códigos inexistentes no fallan, vuelven en `warnings`. |
 

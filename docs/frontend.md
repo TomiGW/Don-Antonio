@@ -32,6 +32,7 @@ src/
 | Archivo | Descripción |
 |---|---|
 | `client.ts` | **Cliente HTTP.** `api(método, ruta, cuerpo?)` devuelve el JSON o lanza `ApiError`. Agrega el access token (guardado solo en memoria). Si una request responde 401 intenta **renovar la sesión** una sola vez (aunque fallen varias a la vez) y reintenta; si no puede, avisa a `AuthContext` (`setSessionLostHandler`) para volver al login. `apiBlob` descarga archivos. Sin conexión lanza `ApiError` con `status` 0. |
+| `categories.ts` | `listCategories` y `createCategory` (tipo `Categoria`). |
 | `products.ts` | Funciones de productos y carga masiva (`listProducts`, `suggestProducts`, `loadProduct`, `editProduct`, `adjustStock`, `deleteProducts`, `dryRunImport`, `commitImport`, `cancelImport`, `downloadTemplate`) y los tipos `Producto`, `ProductoInput`, `DryRunResult`, etc. `clean()` quita los campos vacíos para que el backend responda "falta el dato" y no "valor incorrecto". También el **aviso global** `notifyProductsChanged` / `onProductsChanged`: tras cargar, editar, importar o eliminar, el listado se recarga solo. |
 | `labels.ts` | `previewLabel`, `printLabel` y las constantes del rango de peso. |
 
@@ -53,7 +54,7 @@ src/
 | `Modal.tsx` | Pop up genérico (se cierra con Esc, ×, o clic afuera). |
 | `PageHead.tsx` | Título y subtítulo de pantalla. |
 | `SuggestionList.tsx` | Lista desplegable de sugerencias (la muestran ambos formularios). |
-| `ProductFormModal.tsx` | Formulario de producto con **tres modos**: *carga nueva*; *carga sobre existente* (se elige del autocompletado y suma stock); *edición* (cambia el catálogo y, en pesables, el stock). `saveLoad` y `saveEdit` hacen el guardado; los errores se muestran junto a cada campo. |
+| `ProductFormModal.tsx` | Formulario de producto (categoría con desplegable y **+ Nueva categoría**, descripción; los precios mostrados dependen de la categoría: Fiambres por 100/250 gr, el resto por unidad; hook `useCategories`) con **tres modos**: *carga nueva*; *carga sobre existente* (se elige del autocompletado y suma stock); *edición* (cambia el catálogo y, en pesables, el stock). `saveLoad` y `saveEdit` hacen el guardado; los errores se muestran junto a cada campo. |
 | `ImportModal.tsx` | Carga masiva en tres fases: **elegir** archivo (con enlace a la plantilla) → **revisar** el informe (resumen, errores, advertencias; solo se puede continuar sin errores) → **listo**. Cancelar descarta el lote pendiente en el servidor. |
 | `LabelModal.tsx` | Etiquetas: se elige el producto por código o nombre; en pesables se pide el peso. El valor y la imagen de vista previa los trae del backend con 250 ms de espera; imprime con *Imprimir etiqueta*. Si el nombre se escribió sin elegir de la lista, intenta resolverlo por coincidencia exacta. |
 
