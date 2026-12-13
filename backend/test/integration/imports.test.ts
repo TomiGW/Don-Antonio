@@ -34,7 +34,7 @@ describe('importación masiva', () => {
       const b = res.json()
       expect(b.canContinue).toBe(true)
       expect(b.batchId).toMatch(/^[0-9a-f-]{36}$/)
-      expect(b.summary).toEqual({ totalRows: 3, newProducts: 3, existingProducts: 0, errorRows: 0, unitsToAdd: 12 })
+      expect(b.summary).toEqual({ totalRows: 3, newProducts: 3, existingProducts: 0, codesToGenerate: 0, errorRows: 0, unitsToAdd: 12 })
       expect(b.errors).toEqual([])
       expect(b.warnings).toEqual([])
       expect(await count('products')).toBe(0)
@@ -48,7 +48,7 @@ describe('importación masiva', () => {
       expect(b.canContinue).toBe(true)
       expect(b.summary).toMatchObject({ newProducts: 1, existingProducts: 1 })
       expect(b.warnings).toEqual([{ row: 2, codigo: 'A1', code: 'EXISTING_CODE',
-        message: "El código 'A1' ya existe en el sistema: se actualizarán sus datos y se sumarán 7 unidades al stock." }])
+        message: "El código 'A1' corresponde al producto 'Producto A1' del sistema: se modificará dicho producto (se actualizarán sus datos y se sumarán 7 unidades al stock)." }])
     })
 
     it('código de un producto eliminado ⇒ warning de reactivación', async () => {
@@ -71,9 +71,46 @@ describe('importación masiva', () => {
       expect(await count('import_batches')).toBe(0)
     })
 
-    it('código faltante en el archivo es error', async () => {
-      const b = (await dry(sheet(unitRow('', { codigo: null })))).json()
-      expect(b.errors[0]).toMatchObject({ row: 2, field: 'codigo', code: 'MISSING' })
+    it('código vacío en una fila nueva: válido, se generará el código al confirmar', async () => {
+      const b = (await dry(sheet(unitRow('', { codigo: null, nombre: 'Sin codigo' })))).json()
+      expect(b.errors).toEqual([])
+      expect(b.canContinue).toBe(true)
+      expect(b.summary).toMatchObject({ newProducts: 1, existingProducts: 0, codesToGenerate: 1 })
+      expect(b.warnings).toEqual([])
+    })
+
+    it('código vacío pero nombre+marca de un producto existente ⇒ warning con el código del sistema', async () => {
+      await seed('X7', 3, { name: 'Queso' })
+      await db.query(`UPDATE products SET name_key='queso', brand_key='m', brand='M' WHERE code='X7'`)
+      const b = (await dry(sheet(unitRow('', { codigo: null, nombre: 'QUESO', marca: 'm', cantidad: 4 })))).json()
+      expect(b.canContinue).toBe(true)
+      expect(b.summary).toMatchObject({ newProducts: 0, existingProducts: 1, codesToGenerate: 0 })
+      expect(b.warnings).toEqual([{ row: 2, codigo: 'X7', code: 'MATCHED_BY_NAME',
+        message: "El producto 'QUESO' (m) ya existe en el sistema con el código 'X7': se modificará dicho producto (se actualizarán sus datos y se sumarán 4 unidades al stock)." }])
+    })
+
+    it('una oferta sin código nunca se asocia por nombre: es un producto nuevo', async () => {
+      await seed('X7', 3, { name: 'Queso' })
+      await db.query(`UPDATE products SET name_key='queso', brand_key='m' WHERE code='X7'`)
+      const b = (await dry(sheet(unitRow('', { codigo: null, nombre: 'Queso', marca: 'M', es_oferta: 'si' })))).json()
+      expect(b.summary).toMatchObject({ newProducts: 1, existingProducts: 0 })
+      expect(b.warnings).toEqual([])
+    })
+
+    it('un producto eliminado no se asocia por nombre (se crea uno nuevo)', async () => {
+      await seed('X7', 0, { name: 'Queso', deleted: true })
+      await db.query(`UPDATE products SET name_key='queso', brand_key='m' WHERE code='X7'`)
+      const b = (await dry(sheet(unitRow('', { codigo: null, nombre: 'Queso', marca: 'M' })))).json()
+      expect(b.summary).toMatchObject({ newProducts: 1, existingProducts: 0 })
+    })
+
+    it('fila sin código resuelta por nombre + otra fila con ese mismo código ⇒ código repetido', async () => {
+      await seed('X7', 3, { name: 'Queso' })
+      await db.query(`UPDATE products SET name_key='queso', brand_key='m' WHERE code='X7'`)
+      const b = (await dry(sheet(
+        unitRow('', { codigo: null, nombre: 'Queso', marca: 'M' }), unitRow('X7', { nombre: 'Queso', marca: 'M' })))).json()
+      expect(b.canContinue).toBe(false)
+      expect(b.errors.map((e: any) => e.code)).toEqual(['DUPLICATE_CODE_IN_FILE', 'DUPLICATE_CODE_IN_FILE'])
     })
 
     it('códigos repetidos dentro del archivo ⇒ error en cada fila involucrada', async () => {
@@ -225,6 +262,35 @@ describe('importación masiva', () => {
       expect(await count('stock_entries')).toBe(0)
       expect(await product('A2')).toBeUndefined()
       expect((await db.query('SELECT status FROM import_batches WHERE id=$1', [id])).rows[0].status).toBe('pending')
+    })
+
+    it('commit: fila sin código crea el producto con código autogenerado; con nombre existente suma al existente', async () => {
+      await seed('X7', 3, { name: 'Queso' })
+      await db.query(`UPDATE products SET name_key='queso', brand_key='m', brand='M' WHERE code='X7'`)
+      const id = await ready(sheet(
+        unitRow('', { codigo: null, nombre: 'Nuevo uno', marca: 'Z', cantidad: 2 }),
+        unitRow('', { codigo: null, nombre: 'Queso', marca: 'M', cantidad: 4 }),
+        pesoRow('', { codigo: null, nombre: 'Nuevo dos', marca: 'Z', cantidad: 1 }),
+      ))
+      const res = await commit(id)
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toMatchObject({ created: 2, updated: 1, stockAdded: 7 })
+      expect((await product('X7')).stock).toBe(7)
+      const gen = (await db.query(`SELECT code, name, stock FROM products WHERE code LIKE 'P-%' ORDER BY code`)).rows
+      expect(gen.map((g) => [g.code, g.name, g.stock])).toEqual([['P-000001', 'Nuevo uno', 2], ['P-000002', 'Nuevo dos', 1]])
+      expect(await count('stock_entries')).toBe(3)
+    })
+
+    it('commit: los códigos generados no pisan códigos explícitos del archivo ni existentes', async () => {
+      await seed('P-000002', 1)
+      const id = await ready(sheet(
+        unitRow('P-000001', { nombre: 'Explícito' }),
+        unitRow('', { codigo: null, nombre: 'Generado', marca: 'G' }),
+      ))
+      expect((await commit(id)).statusCode).toBe(200)
+      expect((await product('P-000001')).name).toBe('Explícito')
+      const g = (await db.query(`SELECT code FROM products WHERE name='Generado'`)).rows[0]
+      expect(g.code).toBe('P-000003')
     })
 
     it('reactiva productos eliminados', async () => {

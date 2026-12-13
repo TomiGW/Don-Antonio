@@ -33,6 +33,7 @@ npm run typecheck
 |---|---|
 | `POST /auth/login` · `/auth/refresh` · `/auth/logout` | Admin único. Access token 15 min; refresh en cookie `httpOnly`, `SameSite=Strict` |
 | `POST /products` | Carga manual. **Sin `codigo`**: crea el producto (código autogenerado `P-000123`). **Con `codigo`** (elegido del autocompletado): actualiza los datos y **suma** `cantidad` al stock. → `{codigo, accion: created\|stock_added\|updated, stock}` |
+| `GET /products?q=&limit=&offset=` | Listado paginado de productos activos (orden por nombre; `limit` 1–200, default 50) → `{items[], total}`; cada ítem incluye `ultimo_ingreso` |
 | `GET /products/suggest?q=` | Autocompletado por nombre (sin tildes/mayúsculas) o código, máx. 10, con datos para precargar el formulario |
 | `PATCH /products/:codigo` | Edita los campos del catálogo (no `stock` ni `codigo`) |
 | `PATCH /products/:codigo/stock` | Ajuste manual de stock `{stock}`. **Solo pesables**; unitarios → 422 |
@@ -48,8 +49,9 @@ precio_costo, cantidad (entero ≥ 0), distribuidor?, es_oferta?`. Errores: `{er
 `Falta cargar el siguiente dato: 'x'.` / `El valor cargado en 'x' es incorrecto.`
 
 ### Carga masiva
-Columnas obligatorias: `codigo, nombre, marca, tipo, precio, precio_100g, precio_250g, precio_costo, cantidad` (opcionales `distribuidor, es_oferta`).
-- **Warning** (se puede continuar): código ya existente (se actualizan datos y se suma la cantidad) o de un producto eliminado (se reactiva).
+Columnas obligatorias: `nombre, marca, tipo, precio, precio_100g, precio_250g, precio_costo, cantidad` (opcionales `codigo, distribuidor, es_oferta`).
+- **`codigo` es opcional.** Sin código: si nombre+marca (no oferta) ya existen, se modifica ese producto y el warning `MATCHED_BY_NAME` informa su código; si no existen, se crea uno nuevo con código generado. Con código: si existe, warning `EXISTING_CODE` indicando qué producto se modificará; si no existe, se crea con ese código.
+- **Warning** (se puede continuar): lo anterior, o código de un producto eliminado (se reactiva). En ambos casos se actualizan los datos y se suma la cantidad.
 - **Error** (bloquea; no se crea lote): valores mal cargados (con fila, código y campo), códigos repetidos en el archivo, mismo nombre+marca repetido (salvo ofertas) o que ya pertenece a otro producto.
 - Archivos: solo `.xlsx` (→ 415 si no), máx. `IMPORT_MAX_FILE_BYTES` (→ 413) y `IMPORT_MAX_ROWS` (→ 422). El lote vive 30 min.
 - El commit **reclasifica contra el estado actual de la DB** y corre en una transacción: si los datos cambiaron de forma conflictiva responde 409 `DATA_CHANGED` sin aplicar nada.

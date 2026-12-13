@@ -10,7 +10,8 @@ export async function buildTemplate(): Promise<Buffer> {
   const help = wb.addWorksheet('Instrucciones')
   const lines = [
     'Completá una fila por producto en la hoja "Productos" (no borres ni renombres los encabezados).',
-    'codigo: obligatorio, único (letras, números, punto, guion). Si ya existe en el sistema se actualizan sus datos y se SUMA la cantidad al stock.',
+    'codigo: opcional (letras, números, punto, guion). Con código: si ya existe en el sistema se modifica ese producto (se actualizan sus datos y se SUMA la cantidad al stock); si no existe se crea con ese código.',
+    'Sin código: si el nombre y la marca ya existen se modifica ese producto (el sistema te avisa su código); si no existen se crea uno nuevo con un código generado.',
     'tipo: "pesable" o "unitario".',
     'precio: solo para unitarios. precio_100g y precio_250g: solo para pesables (obligatorios en ese caso).',
     'precio_costo: obligatorio. cantidad: número entero natural (0 incluido). En pesables es la cantidad de piezas/unidades en stock.',

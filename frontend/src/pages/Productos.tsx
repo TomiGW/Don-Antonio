@@ -1,10 +1,177 @@
+import { useCallback, useEffect, useState } from 'react'
+import { ApiError } from '../api/client'
+import { deleteProducts, listProducts, onProductsChanged, type Producto } from '../api/products'
+import Modal from '../components/Modal'
 import PageHead from '../components/PageHead'
+import ProductFormModal from '../components/ProductFormModal'
+
+const PAGE = 24
+const peso = new Intl.NumberFormat('es-AR', { style: 'currency', currency: 'ARS', maximumFractionDigits: 2 })
+const fecha = new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Argentina/Buenos_Aires' })
+
+const precio = (p: Producto) =>
+  p.tipo === 'pesable'
+    ? `${peso.format(p.precio_100g ?? 0)} / 100 gr · ${peso.format(p.precio_250g ?? 0)} / 250 gr`
+    : peso.format(p.precio ?? 0)
 
 export default function Productos() {
+  const [items, setItems] = useState<Producto[]>([])
+  const [total, setTotal] = useState(0)
+  const [busqueda, setBusqueda] = useState('')
+  const [q, setQ] = useState('')
+  const [pagina, setPagina] = useState(0)
+  const [cargando, setCargando] = useState(true)
+  const [error, setError] = useState('')
+  const [aviso, setAviso] = useState('')
+  const [editando, setEditando] = useState<Producto | null>(null)
+  const [seleccionando, setSeleccionando] = useState(false)
+  const [marcados, setMarcados] = useState<Set<string>>(new Set())
+  const [confirmar, setConfirmar] = useState<string[] | null>(null)
+  const [borrando, setBorrando] = useState(false)
+
+  // Debounce de la busqueda; vuelve a la primera pagina.
+  useEffect(() => {
+    const t = setTimeout(() => { setQ(busqueda.trim()); setPagina(0) }, 300)
+    return () => clearTimeout(t)
+  }, [busqueda])
+
+  const cargar = useCallback(async () => {
+    try {
+      const r = await listProducts({ q, limit: PAGE, offset: pagina * PAGE })
+      // Si la pagina quedo vacia (se borraron los ultimos), se retrocede una.
+      if (r.items.length === 0 && pagina > 0) { setPagina((p) => p - 1); return }
+      setItems(r.items); setTotal(r.total); setError('')
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'No se pudieron cargar los productos.')
+    } finally { setCargando(false) }
+  }, [q, pagina])
+
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- sincroniza el listado con la API
+  useEffect(() => { void cargar() }, [cargar])
+  useEffect(() => onProductsChanged(() => void cargar()), [cargar])
+
+  function marcar(codigo: string) {
+    setMarcados((prev) => {
+      const n = new Set(prev)
+      if (n.has(codigo)) n.delete(codigo); else n.add(codigo)
+      return n
+    })
+  }
+
+  function terminarSeleccion() { setSeleccionando(false); setMarcados(new Set()) }
+
+  async function eliminar() {
+    if (!confirmar) return
+    setBorrando(true)
+    try {
+      const r = await deleteProducts(confirmar)
+      setAviso(
+        `${r.deleted.length} ${r.deleted.length === 1 ? 'producto eliminado' : 'productos eliminados'}.` +
+        (r.warnings.length ? ` Advertencia: ${r.warnings.map((w) => w.message).join(' ')}` : ''),
+      )
+      setConfirmar(null)
+      terminarSeleccion()
+      await cargar()
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : 'No se pudo eliminar.')
+      setConfirmar(null)
+    } finally { setBorrando(false) }
+  }
+
+  const paginas = Math.max(1, Math.ceil(total / PAGE))
+
   return (
     <>
       <PageHead titulo="Productos" subtitulo="Catálogo, categorías y productos destacados" />
-      <div className="card">Contenido pendiente.</div>
+
+      <div className="barra-productos">
+        <input
+          className="search" type="search" placeholder="Filtrar por nombre o código"
+          value={busqueda} onChange={(e) => setBusqueda(e.target.value)}
+        />
+        {seleccionando ? (
+          <>
+            <button className="btn secundario" onClick={terminarSeleccion}>Cancelar</button>
+            <button className="btn peligro" disabled={marcados.size === 0} onClick={() => setConfirmar([...marcados])}>
+              Eliminar seleccionados ({marcados.size})
+            </button>
+          </>
+        ) : (
+          <button className="btn secundario" onClick={() => setSeleccionando(true)} disabled={items.length === 0}>
+            Seleccionar varios
+          </button>
+        )}
+      </div>
+
+      {aviso && <div className="exito" role="status">{aviso}</div>}
+      {error && <div className="error" role="alert">{error}</div>}
+
+      {cargando ? (
+        <div className="card">Cargando…</div>
+      ) : items.length === 0 ? (
+        <div className="card">
+          {q ? 'No hay productos que coincidan con la búsqueda.' : 'Todavía no hay productos. Usá el botón + para añadir el primero.'}
+        </div>
+      ) : (
+        <div className="grilla">
+          {items.map((p) => (
+            <article key={p.codigo} className={`card producto${marcados.has(p.codigo) ? ' marcado' : ''}`}>
+              <header>
+                {seleccionando && (
+                  <input
+                    type="checkbox" checked={marcados.has(p.codigo)} onChange={() => marcar(p.codigo)}
+                    aria-label={`Seleccionar ${p.nombre}`}
+                  />
+                )}
+                <div>
+                  <h3>{p.nombre}</h3>
+                  <span className="apagado">{p.marca} · {p.codigo}</span>
+                </div>
+                {p.es_oferta && <span className="etiqueta oferta">Oferta</span>}
+              </header>
+              <div className="precio">{precio(p)}</div>
+              <dl>
+                <div><dt>Stock</dt><dd>{p.stock}</dd></div>
+                <div><dt>Tipo</dt><dd>{p.tipo === 'pesable' ? 'Pesable' : 'Unitario'}</dd></div>
+                <div><dt>Último ingreso</dt><dd>{p.ultimo_ingreso ? fecha.format(new Date(p.ultimo_ingreso)) : '—'}</dd></div>
+              </dl>
+              {!seleccionando && (
+                <footer>
+                  <button className="btn secundario" onClick={() => setEditando(p)}>Editar</button>
+                  <button className="btn secundario peligro-txt" onClick={() => setConfirmar([p.codigo])}>Eliminar</button>
+                </footer>
+              )}
+            </article>
+          ))}
+        </div>
+      )}
+
+      {total > PAGE && (
+        <div className="paginacion">
+          <button className="btn secundario" disabled={pagina === 0} onClick={() => setPagina((p) => p - 1)}>Anterior</button>
+          <span>Página {pagina + 1} de {paginas} · {total} productos</span>
+          <button className="btn secundario" disabled={pagina + 1 >= paginas} onClick={() => setPagina((p) => p + 1)}>Siguiente</button>
+        </div>
+      )}
+
+      {editando && <ProductFormModal producto={editando} onClose={() => setEditando(null)} />}
+
+      {confirmar && (
+        <Modal titulo="Eliminar productos" onClose={() => setConfirmar(null)} ancho={440}>
+          <div className="form">
+            <p>
+              {confirmar.length === 1
+                ? `¿Eliminar el producto ${confirmar[0]}?`
+                : `¿Eliminar ${confirmar.length} productos?`}{' '}
+              Dejarán de aparecer en el sistema.
+            </p>
+            <div className="acciones">
+              <button className="btn secundario" onClick={() => setConfirmar(null)}>Cancelar</button>
+              <button className="btn peligro" disabled={borrando} onClick={eliminar}>{borrando ? 'Eliminando…' : 'Eliminar'}</button>
+            </div>
+          </div>
+        </Modal>
+      )}
     </>
   )
 }

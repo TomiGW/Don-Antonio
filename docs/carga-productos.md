@@ -129,5 +129,6 @@ Detalle técnico y contrato de la API en [`backend/README.md`](../backend/README
 - **Pesables**: ajuste manual del stock disponible (`PATCH /products/:codigo/stock`), bloqueado (422) para unitarios.
 - **Eliminación**: borrado lógico; mismo nombre+marca puede volver a cargarse después de eliminar.
 - **Edición**: `PATCH` (no `FETCH`); no permite modificar `stock` ni el código.
+- **Carga masiva, código opcional**: sin código y producto ya existente (mismo nombre+marca, no oferta) ⇒ advertencia con el código del sistema y se modifica ese producto; con código existente ⇒ advertencia indicando qué producto se modificará; sin código y producto nuevo ⇒ se genera el código al confirmar.
 - **Dry-run**: responde 200 (síncrono). Solo se crea lote si no hay errores; el commit no vuelve a leer el archivo.
 - Pendientes: categorías en la carga, límite definitivo de filas, campo "Consumidor" del formulario se interpreta como "Distribuidor".

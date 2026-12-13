@@ -4,4 +4,8 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  server: {
+    // Mismo origen para el front y la API: la cookie httpOnly del refresh token (SameSite=Strict) funciona sin CORS.
+    proxy: { '/api': 'http://localhost:3000' },
+  },
 })

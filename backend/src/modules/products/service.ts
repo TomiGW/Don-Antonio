@@ -62,6 +62,28 @@ export async function suggest(db: Db, q: string) {
   return { items: r.rows.map(repo.toDto) }
 }
 
+/** Listado paginado de productos activos, con búsqueda opcional por nombre o código. */
+export async function listProducts(db: Db, opts: { q?: string; limit: number; offset: number }) {
+  const esc = (s: string) => s.replace(/[\\%_]/g, '\\$&')
+  const q = opts.q?.trim() ?? ''
+  const key = q ? esc(normalizeKey(q)) : ''
+  const where = key
+    ? `deleted_at IS NULL AND (name_key LIKE $1 ESCAPE '\\' OR code LIKE $2 ESCAPE '\\')`
+    : 'deleted_at IS NULL'
+  const params: unknown[] = key ? [`%${key}%`, `${esc(q.toUpperCase())}%`] : []
+  const n = params.length
+  const [rows, count] = await Promise.all([
+    db.query<repo.ProductRow>(
+      `SELECT * FROM products WHERE ${where} ORDER BY name_key, id LIMIT $${n + 1} OFFSET $${n + 2}`,
+      [...params, opts.limit, opts.offset]),
+    db.query<{ n: string }>(`SELECT count(*) AS n FROM products WHERE ${where}`, params),
+  ])
+  return {
+    items: rows.rows.map((r) => ({ ...repo.toDto(r), ultimo_ingreso: r.last_entry_at ? new Date(r.last_entry_at).toISOString() : null })),
+    total: Number(count.rows[0]!.n),
+  }
+}
+
 const CATALOG_PRICE_FIELDS = ['precio', 'precio_100g', 'precio_250g']
 
 export async function editProduct(db: Db, actor: string, codigo: string, body: Record<string, unknown>) {

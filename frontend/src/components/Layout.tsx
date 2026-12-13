@@ -1,15 +1,16 @@
 import { NavLink, Outlet, Navigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+import AddMenu from './AddMenu'
 
 const links = [
   { to: '/', label: 'Panel principal' },
   { to: '/ventas', label: 'Ventas' },
-  { to: '/ingresos', label: 'Ingresos de stock' },
   { to: '/productos', label: 'Productos' },
 ]
 
 export default function Layout() {
-  const { token, logout } = useAuth()
+  const { token, loading, logout } = useAuth()
+  if (loading) return null
   if (!token) return <Navigate to="/login" replace />
 
   return (
@@ -31,10 +32,11 @@ export default function Layout() {
       <main className="main">
         <div className="topbar">
           <input className="search" type="search" placeholder="Buscar productos, tickets o distribuidores" />
-          <button className="btn secundario" onClick={logout}>Salir</button>
+          <button className="btn secundario" onClick={() => void logout()}>Salir</button>
         </div>
         <Outlet />
       </main>
+      <AddMenu />
     </div>
   )
 }

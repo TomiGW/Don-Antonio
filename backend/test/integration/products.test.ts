@@ -305,4 +305,50 @@ describe('productos', () => {
       expect((await post(unit())).statusCode).toBe(200)
     })
   })
+
+  describe('GET /products (listado)', () => {
+    const list = (qs = '', headers = auth) => app.inject({ method: 'GET', url: `/api/v1/products${qs}`, headers })
+
+    it('exige autenticación', async () => { expect((await list('', {})).statusCode).toBe(401) })
+
+    it('lista los productos activos con total y último ingreso, ordenados por nombre', async () => {
+      await post(unit({ nombre: 'Queso' }))
+      await post(peso({ nombre: 'Jamón' }))
+      const res = await list()
+      expect(res.statusCode).toBe(200)
+      const { items, total } = res.json()
+      expect(total).toBe(2)
+      expect(items.map((i: any) => i.nombre)).toEqual(['Jamón', 'Queso'])
+      expect(items[0]).toMatchObject({ tipo: 'pesable', precio_100g: 800, stock: 3 })
+      expect(items[0].ultimo_ingreso).toEqual(expect.any(String))
+    })
+
+    it('no incluye productos eliminados', async () => {
+      const a = (await post(unit())).json().codigo
+      await app.inject({ method: 'DELETE', url: '/api/v1/products', payload: { codes: [a] }, headers: auth })
+      expect(await list().then((r) => r.json())).toMatchObject({ items: [], total: 0 })
+    })
+
+    it('busca por nombre sin tildes/mayúsculas o por código', async () => {
+      const a = (await post(unit({ nombre: 'Jamón crudo' }))).json().codigo
+      await post(unit({ nombre: 'Queso' }))
+      expect((await list('?q=JAMON')).json().items.map((i: any) => i.codigo)).toEqual([a])
+      expect((await list(`?q=${a}`)).json().total).toBe(1)
+      expect((await list('?q=%25')).json().total).toBe(0) // el % se escapa, no es comodín
+    })
+
+    it('pagina con limit y offset', async () => {
+      for (const n of ['A', 'B', 'C']) await post(unit({ nombre: n }))
+      const r = (await list('?limit=2&offset=2')).json()
+      expect(r.total).toBe(3)
+      expect(r.items.map((i: any) => i.nombre)).toEqual(['C'])
+    })
+
+    it('rechaza parámetros inválidos o desconocidos', async () => {
+      expect((await list('?limit=0')).statusCode).toBe(400)
+      expect((await list('?limit=999')).statusCode).toBe(400)
+      expect((await list('?offset=-1')).statusCode).toBe(400)
+      expect((await list('?foo=1')).statusCode).toBe(400)
+    })
+  })
 })

@@ -33,6 +33,13 @@ describe('parseProductsFile', () => {
     expect(rows[0]!.raw.nombre).toBe('y')
   })
 
+  it('la columna codigo es opcional', async () => {
+    const hdr = HEADERS.filter((h) => h !== 'codigo')
+    const { rows } = await parse([hdr, unitRow('A1').slice(1)])
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.raw.codigo).toBeUndefined()
+  })
+
   it('solo lee la primera hoja', async () => {
     const buf = await buildXlsx(sheet(unitRow('A1')), { extraSheets: [sheet(unitRow('Z9'))] })
     expect((await parseProductsFile(buf, { maxRows: 100 })).rows).toHaveLength(1)

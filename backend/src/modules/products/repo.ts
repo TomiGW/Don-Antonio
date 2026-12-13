@@ -14,6 +14,7 @@ export interface ProductRow {
   cost_price: string
   stock: number
   is_offer: boolean
+  last_entry_at?: Date | string | null
 }
 
 const num = (v: string | null) => (v === null ? null : Number(v))

@@ -14,7 +14,7 @@ const LIST_CAP = 200
 export const UNSUPPORTED_MSG = 'El formato del archivo no es compatible. Solo se admiten archivos Excel (.xlsx).'
 
 export interface RowIssue { row: number; codigo: string | null; field?: string; code: string; message: string }
-interface Item { row: number; input: ProductInput }
+interface Item { row: number; input: ProductInput; matchedByName?: boolean }
 
 const cap = <T>(a: T[]) => ({ list: a.slice(0, LIST_CAP), total: a.length, truncated: a.length > LIST_CAP })
 
@@ -37,18 +37,35 @@ export async function dryRun(db: Db, actor: string, buffer: Buffer, config: Pick
 
   // 1) Validación fila por fila (formato de cada dato).
   for (const { row, raw } of parsed.rows) {
-    const r = validateProductInput(raw, { requireCode: true })
+    const r = validateProductInput(raw)
     const rawCode = typeof raw.codigo === 'string' ? raw.codigo.trim().toUpperCase() : raw.codigo == null ? null : String(raw.codigo)
     if (r.ok) items.push({ row, input: r.value })
     else for (const e of r.errors) errors.push({ row, codigo: rawCode, field: e.field, code: e.code, message: e.message })
   }
 
-  // 2) Códigos repetidos en el archivo / existentes en el sistema.
-  const codeRows = items.map((i) => ({ row: i.row, codigo: i.input.codigo! }))
-  const found = await db.query<{ code: string; deleted: boolean }>(
-    'SELECT code, deleted_at IS NOT NULL AS deleted FROM products WHERE code = ANY($1::text[])', [codeRows.map((r) => r.codigo)])
-  const deletedByCode = new Map(found.rows.map((r) => [r.code, r.deleted]))
-  const cls = classifyRows(codeRows, new Set(deletedByCode.keys()))
+  // 2) Filas sin código: si el producto (nombre+marca, no oferta) ya existe se asocia a su código del sistema.
+  const blank = items.filter((i) => !i.input.codigo && !i.input.es_oferta)
+  if (blank.length) {
+    const m = await db.query<{ code: string; n: string; b: string }>(
+      `SELECT p.code, t.n, t.b FROM products p
+       JOIN unnest($1::text[], $2::text[]) AS t(n, b) ON p.name_key = t.n AND p.brand_key = t.b
+       WHERE p.deleted_at IS NULL AND NOT p.is_offer`,
+      [blank.map((i) => normalizeKey(i.input.nombre)), blank.map((i) => normalizeKey(i.input.marca))])
+    const byName = new Map(m.rows.map((r) => [`${r.n}\u0000${r.b}`, r.code]))
+    for (const i of blank) {
+      const code = byName.get(`${normalizeKey(i.input.nombre)}\u0000${normalizeKey(i.input.marca)}`)
+      if (code) { i.input.codigo = code; i.matchedByName = true }
+    }
+  }
+  const generated = items.filter((i) => !i.input.codigo)
+
+  // 3) Códigos repetidos en el archivo / existentes en el sistema (solo filas con código).
+  const coded = items.filter((i) => i.input.codigo)
+  const codeRows = coded.map((i) => ({ row: i.row, codigo: i.input.codigo! }))
+  const found = await db.query<{ code: string; name: string; deleted: boolean }>(
+    'SELECT code, name, deleted_at IS NOT NULL AS deleted FROM products WHERE code = ANY($1::text[])', [codeRows.map((r) => r.codigo)])
+  const infoByCode = new Map(found.rows.map((r) => [r.code, r]))
+  const cls = classifyRows(codeRows, new Set(infoByCode.keys()))
   const dupRows = new Set<number>()
   for (const d of cls.duplicates) {
     for (const row of d.rows) {
@@ -58,14 +75,21 @@ export async function dryRun(db: Db, actor: string, buffer: Buffer, config: Pick
   }
   const byRow = new Map(items.map((i) => [i.row, i]))
   for (const e of cls.existing) {
-    const q = byRow.get(e.row)!.input.cantidad
-    warnings.push(deletedByCode.get(e.codigo)
-      ? { row: e.row, codigo: e.codigo, code: 'REACTIVATED_CODE', message: `El código '${e.codigo}' corresponde a un producto eliminado: se reactivará con los datos del archivo.` }
-      : { row: e.row, codigo: e.codigo, code: 'EXISTING_CODE',
-          message: `El código '${e.codigo}' ya existe en el sistema: se actualizarán sus datos${q > 0 ? ` y se sumarán ${q} unidades al stock` : ''}.` })
+    const item = byRow.get(e.row)!
+    const q = item.input.cantidad
+    const what = `se actualizarán sus datos${q > 0 ? ` y se sumarán ${q} unidades al stock` : ''}`
+    const prod = infoByCode.get(e.codigo)!
+    warnings.push(
+      prod.deleted
+        ? { row: e.row, codigo: e.codigo, code: 'REACTIVATED_CODE', message: `El código '${e.codigo}' corresponde a un producto eliminado: se reactivará con los datos del archivo.` }
+        : item.matchedByName
+          ? { row: e.row, codigo: e.codigo, code: 'MATCHED_BY_NAME',
+              message: `El producto '${item.input.nombre}' (${item.input.marca}) ya existe en el sistema con el código '${e.codigo}': se modificará dicho producto (${what}).` }
+          : { row: e.row, codigo: e.codigo, code: 'EXISTING_CODE',
+              message: `El código '${e.codigo}' corresponde al producto '${prod.name}' del sistema: se modificará dicho producto (${what}).` })
   }
 
-  // 3) Unicidad nombre+marca (salvo ofertas): dentro del archivo y contra otros productos del sistema.
+  // 4) Unicidad nombre+marca (salvo ofertas): dentro del archivo y contra otros productos del sistema.
   const named = items.filter((i) => !dupRows.has(i.row) && !i.input.es_oferta)
   const keyOf = (i: Item) => `${normalizeKey(i.input.nombre)}\u0000${normalizeKey(i.input.marca)}`
   const groups = new Map<string, Item[]>()
@@ -96,8 +120,9 @@ export async function dryRun(db: Db, actor: string, buffer: Buffer, config: Pick
   const clean = items.filter((i) => !dupRows.has(i.row))
   const summary = {
     totalRows: parsed.rows.length,
-    newProducts: cls.created.length,
+    newProducts: cls.created.length + generated.length,
     existingProducts: cls.existing.length,
+    codesToGenerate: generated.length,
     errorRows: new Set(errors.map((e) => e.row)).size,
     unitsToAdd: clean.reduce((s, i) => s + i.input.cantidad, 0),
   }
@@ -144,6 +169,13 @@ export async function commitBatch(db: Db, actor: string, id: string) {
       if (!upd.rows[0]) return failBatchLookup(q, id)
       const items = upd.rows[0].payload
 
+      // Filas sin código (productos nuevos): se les asigna un código libre de la secuencia.
+      const blanks = items.filter((i) => !i.input.codigo)
+      if (blanks.length) {
+        const gen = await freshCodes(q, blanks.length, new Set(items.map((i) => i.input.codigo).filter((c): c is string => !!c)))
+        blanks.forEach((i, k) => { i.input.codigo = gen[k]! })
+      }
+
       // Se reclasifica con el estado ACTUAL de la DB (no con el del dry-run).
       const have = await q.query<{ code: string }>('SELECT code FROM products WHERE code = ANY($1::text[]) FOR UPDATE', [items.map((i) => i.input.codigo)])
       const existing = new Set(have.rows.map((r) => r.code))
@@ -178,6 +210,18 @@ export async function commitBatch(db: Db, actor: string, id: string) {
     if (isUniqueViolation(e)) throw conflict('DATA_CHANGED', DATA_CHANGED)
     throw e
   }
+}
+
+/** Toma `n` códigos P-###### de la secuencia que no estén usados en la DB ni reservados por el archivo. */
+async function freshCodes(q: Queryable, n: number, reserved: Set<string>): Promise<string[]> {
+  const out: string[] = []
+  while (out.length < n) {
+    const r = await q.query<{ c: string }>(`SELECT 'P-' || lpad(nextval('product_code_seq')::text, 6, '0') AS c FROM generate_series(1, $1::int)`, [n - out.length])
+    const cand = r.rows.map((x) => x.c).filter((c) => !reserved.has(c))
+    const used = new Set((await q.query<{ code: string }>('SELECT code FROM products WHERE code = ANY($1::text[])', [cand])).rows.map((x) => x.code))
+    out.push(...cand.filter((c) => !used.has(c)))
+  }
+  return out
 }
 
 export async function cancelBatch(db: Db, actor: string, id: string) {
