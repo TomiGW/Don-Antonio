@@ -1,13 +1,15 @@
 import { useState, type ChangeEvent } from 'react'
-import { ApiError } from '../api/client'
 import {
   cancelImport, commitImport, downloadTemplate, dryRunImport, notifyProductsChanged,
   type CommitResult, type DryRunResult, type RowIssue,
 } from '../api/products'
+import { errorMessage } from '../utils/apiErrors'
 import Modal from './Modal'
 
+/** Pasos del pop up: elegir archivo → revisar el informe de validación → carga completada. */
 type Fase = 'elegir' | 'revisar' | 'listo'
 
+/** Lista de errores o advertencias por fila del Excel (no se muestra si no hay ninguno). */
 function Lista({ titulo, items, total, truncado, clase }: { titulo: string; items: RowIssue[]; total: number; truncado: boolean; clase: string }) {
   if (!total) return null
   return (
@@ -25,6 +27,10 @@ function Lista({ titulo, items, total, truncado, clase }: { titulo: string; item
   )
 }
 
+/**
+ * Pop up "Cargar varios productos" (Excel). Primero se valida el archivo (dry-run) y se muestra el resumen;
+ * recién al continuar se guarda. Si hay errores no se puede continuar.
+ */
 export default function ImportModal({ onClose }: { onClose: () => void }) {
   const [fase, setFase] = useState<Fase>('elegir')
   const [archivo, setArchivo] = useState<File | null>(null)
@@ -32,8 +38,6 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
   const [commit, setCommit] = useState<CommitResult | null>(null)
   const [error, setError] = useState('')
   const [ocupado, setOcupado] = useState(false)
-
-  const msg = (e: unknown) => (e instanceof ApiError ? e.message : 'Ocurrió un error inesperado.')
 
   function elegir(e: ChangeEvent<HTMLInputElement>) {
     setArchivo(e.target.files?.[0] ?? null)
@@ -47,7 +51,7 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
     try {
       setResultado(await dryRunImport(archivo))
       setFase('revisar')
-    } catch (e) { setError(msg(e)) } finally { setOcupado(false) }
+    } catch (e) { setError(errorMessage(e)) } finally { setOcupado(false) }
   }
 
   async function continuar() {
@@ -57,7 +61,7 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
       setCommit(await commitImport(resultado.batchId))
       notifyProductsChanged()
       setFase('listo')
-    } catch (e) { setError(msg(e)) } finally { setOcupado(false) }
+    } catch (e) { setError(errorMessage(e)) } finally { setOcupado(false) }
   }
 
   async function cancelar() {
@@ -67,7 +71,7 @@ export default function ImportModal({ onClose }: { onClose: () => void }) {
   }
 
   async function plantilla() {
-    try { await downloadTemplate() } catch (e) { setError(msg(e)) }
+    try { await downloadTemplate() } catch (e) { setError(errorMessage(e)) }
   }
 
   return (

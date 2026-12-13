@@ -7,6 +7,7 @@ import Login from './pages/Login'
 import Productos from './pages/Productos'
 import Ventas from './pages/Ventas'
 
+/** Rutas de la aplicación. Las pantallas se activan o desactivan en `features.ts`. */
 export default function App() {
   return (
     <AuthProvider>

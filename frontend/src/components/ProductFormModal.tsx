@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ApiError } from '../api/client'
+import { useState, type FormEvent } from 'react'
 import {
-  adjustStock, editProduct, loadProduct, notifyProductsChanged, suggestProducts,
+  adjustStock, editProduct, loadProduct, notifyProductsChanged,
   type Producto, type ProductoInput, type Tipo,
 } from '../api/products'
+import { useProductSuggestions } from '../hooks/useProductSuggestions'
+import { formErrorsFrom, withoutKey } from '../utils/apiErrors'
 import Modal from './Modal'
+import SuggestionList from './SuggestionList'
 
 interface Props {
   /** Si viene, el formulario edita ese producto; si no, es una carga nueva. */
@@ -12,208 +14,197 @@ interface Props {
   onClose: () => void
 }
 
-const VACIO: ProductoInput = {
+const EMPTY_FORM: ProductoInput = {
   nombre: '', marca: '', tipo: 'unitario', precio: '', precio_100g: '', precio_250g: '',
   precio_costo: '', cantidad: '', distribuidor: '', es_oferta: false,
 }
 
-const num = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n))
+const asText = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n))
 
-function desdeProducto(p: Producto): ProductoInput {
+/** Precarga el formulario con los datos de un producto (cantidad y distribuidor quedan vacíos: son del nuevo ingreso). */
+function formFromProduct(p: Producto): ProductoInput {
   return {
-    nombre: p.nombre, marca: p.marca, tipo: p.tipo, precio: num(p.precio), precio_100g: num(p.precio_100g),
-    precio_250g: num(p.precio_250g), precio_costo: num(p.precio_costo), cantidad: '', distribuidor: '', es_oferta: p.es_oferta,
+    nombre: p.nombre, marca: p.marca, tipo: p.tipo, precio: asText(p.precio), precio_100g: asText(p.precio_100g),
+    precio_250g: asText(p.precio_250g), precio_costo: asText(p.precio_costo), cantidad: '', distribuidor: '', es_oferta: p.es_oferta,
   }
 }
 
+/**
+ * Formulario de producto, en tres modos:
+ *  - carga nueva (sin `producto`): crea un producto;
+ *  - carga sobre un existente (se elige uno del autocompletado): actualiza sus datos y suma stock;
+ *  - edición (`producto`): cambia los datos del catálogo y, en pesables, el stock disponible.
+ */
 export default function ProductFormModal({ producto, onClose }: Props) {
-  const edicion = !!producto
-  const [f, setF] = useState<ProductoInput>(producto ? desdeProducto(producto) : VACIO)
-  const [stockPesable, setStockPesable] = useState(producto ? String(producto.stock) : '')
-  const [errores, setErrores] = useState<Record<string, string>>({})
-  const [errorGeneral, setErrorGeneral] = useState('')
-  const [exito, setExito] = useState('')
-  const [enviando, setEnviando] = useState(false)
-  // Producto existente elegido del autocompletado: la carga suma stock a ese codigo.
-  const [existente, setExistente] = useState<Producto | null>(null)
-  const [sugerencias, setSugerencias] = useState<Producto[]>([])
-  const seq = useRef(0)
+  const isEditing = !!producto
+  const [form, setForm] = useState<ProductoInput>(producto ? formFromProduct(producto) : EMPTY_FORM)
+  const [pesableStock, setPesableStock] = useState(producto ? String(producto.stock) : '')
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const [generalError, setGeneralError] = useState('')
+  const [success, setSuccess] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  // Producto existente elegido del autocompletado: la carga suma stock a ese código.
+  const [existing, setExisting] = useState<Producto | null>(null)
+  const { suggestions, clear: clearSuggestions } = useProductSuggestions(form.nombre, !isEditing && !existing)
 
-  function set<K extends keyof ProductoInput>(k: K, v: ProductoInput[K]) {
-    setF((prev) => ({ ...prev, [k]: v }))
-    setErrores((prev) => { if (!prev[k]) return prev; const { [k]: _, ...rest } = prev; return rest })
-    setExito('')
+  function setField<K extends keyof ProductoInput>(key: K, value: ProductoInput[K]) {
+    setForm((prev) => ({ ...prev, [key]: value }))
+    setFieldErrors((prev) => withoutKey(prev, key))
+    setSuccess('')
   }
 
-  // Autocompletado por nombre (solo en carga nueva y mientras no se haya elegido uno).
-  useEffect(() => {
-    if (edicion || existente || f.nombre.trim().length < 2) return
-    const mi = ++seq.current
-    const t = setTimeout(() => {
-      suggestProducts(f.nombre.trim())
-        .then((r) => { if (mi === seq.current) setSugerencias(r.items) })
-        .catch(() => { if (mi === seq.current) setSugerencias([]) })
-    }, 250)
-    return () => clearTimeout(t)
-  }, [f.nombre, edicion, existente])
-
-  function elegir(p: Producto) {
-    setExistente(p)
-    setSugerencias([])
-    setF({ ...desdeProducto(p), cantidad: '', distribuidor: '' })
-    setErrores({})
+  function pickExisting(p: Producto) {
+    setExisting(p)
+    clearSuggestions()
+    setForm(formFromProduct(p))
+    setFieldErrors({})
   }
 
-  function manejarError(e: unknown) {
-    if (e instanceof ApiError) {
-      const porCampo: Record<string, string> = {}
-      for (const d of e.details) if (d.field && !porCampo[d.field]) porCampo[d.field] = d.message
-      setErrores(porCampo)
-      setErrorGeneral(Object.keys(porCampo).length ? '' : e.message)
-    } else setErrorGeneral('Ocurrió un error inesperado.')
+  function showError(e: unknown) {
+    const { byField, general } = formErrorsFrom(e)
+    setFieldErrors(byField)
+    setGeneralError(general)
+  }
+
+  /** Guarda los cambios de un producto existente (y el stock si es pesable y cambió). */
+  async function saveEdit(original: Producto) {
+    const isWeighed = form.tipo === 'pesable'
+    await editProduct(original.codigo, {
+      nombre: form.nombre, marca: form.marca, tipo: form.tipo, precio_costo: form.precio_costo, es_oferta: form.es_oferta,
+      ...(isWeighed ? { precio_100g: form.precio_100g, precio_250g: form.precio_250g } : { precio: form.precio }),
+    })
+    const newStock = Number(pesableStock)
+    if (original.tipo === 'pesable' && isWeighed && pesableStock !== '' && newStock !== original.stock) {
+      await adjustStock(original.codigo, newStock)
+    }
+    notifyProductsChanged()
+    onClose()
+  }
+
+  /** Crea el producto o suma stock al existente elegido, y deja el formulario listo para otra carga. */
+  async function saveLoad() {
+    const isWeighed = form.tipo === 'pesable'
+    const result = await loadProduct(
+      { ...form, ...(isWeighed ? { precio: '' } : { precio_100g: '', precio_250g: '' }) },
+      existing?.codigo,
+    )
+    notifyProductsChanged()
+    setSuccess(
+      result.accion === 'created'
+        ? `Producto cargado correctamente (código ${result.codigo}, stock ${result.stock}).`
+        : `Stock actualizado correctamente (código ${result.codigo}, stock ${result.stock}).`,
+    )
+    setForm(EMPTY_FORM)
+    setExisting(null)
   }
 
   async function onSubmit(ev: FormEvent) {
     ev.preventDefault()
-    setErrores({}); setErrorGeneral(''); setExito(''); setEnviando(true)
+    setFieldErrors({}); setGeneralError(''); setSuccess(''); setSubmitting(true)
     try {
-      const pesable = f.tipo === 'pesable'
-      if (edicion && producto) {
-        await editProduct(producto.codigo, {
-          nombre: f.nombre, marca: f.marca, tipo: f.tipo, precio_costo: f.precio_costo, es_oferta: f.es_oferta,
-          ...(pesable ? { precio_100g: f.precio_100g, precio_250g: f.precio_250g } : { precio: f.precio }),
-        })
-        const nuevo = Number(stockPesable)
-        if (producto.tipo === 'pesable' && pesable && stockPesable !== '' && nuevo !== producto.stock) {
-          await adjustStock(producto.codigo, nuevo)
-        }
-        notifyProductsChanged()
-        onClose()
-        return
-      }
-      const r = await loadProduct(
-        { ...f, ...(pesable ? { precio: '' } : { precio_100g: '', precio_250g: '' }) },
-        existente?.codigo,
-      )
-      notifyProductsChanged()
-      setExito(
-        r.accion === 'created'
-          ? `Producto cargado correctamente (código ${r.codigo}, stock ${r.stock}).`
-          : `Stock actualizado correctamente (código ${r.codigo}, stock ${r.stock}).`,
-      )
-      setF(VACIO)
-      setExistente(null)
+      if (producto) await saveEdit(producto)
+      else await saveLoad()
     } catch (e) {
-      manejarError(e)
+      showError(e)
     } finally {
-      setEnviando(false)
+      setSubmitting(false)
     }
   }
 
-  const campo = (k: keyof ProductoInput, label: string, extra: { inputMode?: 'decimal' | 'numeric'; placeholder?: string } = {}) => (
-    <label className={errores[k] ? 'campo con-error' : 'campo'}>
+  const textField = (key: keyof ProductoInput, label: string, extra: { inputMode?: 'decimal' | 'numeric' } = {}) => (
+    <label className={fieldErrors[key] ? 'campo con-error' : 'campo'}>
       {label}
       <input
-        name={k}
-        value={String(f[k] ?? '')}
-        onChange={(e) => set(k, e.target.value as never)}
+        name={key}
+        value={String(form[key] ?? '')}
+        onChange={(e) => setField(key, e.target.value as never)}
         inputMode={extra.inputMode}
-        placeholder={extra.placeholder}
         autoComplete="off"
-        aria-invalid={!!errores[k]}
+        aria-invalid={!!fieldErrors[key]}
       />
-      {errores[k] && <span className="error">{errores[k]}</span>}
+      {fieldErrors[key] && <span className="error">{fieldErrors[key]}</span>}
     </label>
   )
 
-  const pesable = f.tipo === 'pesable'
-  const titulo = edicion ? `Editar producto ${producto!.codigo}` : 'Añadir un nuevo producto'
+  const isWeighed = form.tipo === 'pesable'
+  const title = producto ? `Editar producto ${producto.codigo}` : 'Añadir un nuevo producto'
+  const showsStockField = isEditing && producto.tipo === 'pesable' && isWeighed
 
   return (
-    <Modal titulo={titulo} onClose={onClose}>
+    <Modal titulo={title} onClose={onClose}>
       <form className="form" onSubmit={onSubmit} noValidate>
-        {existente && (
+        {existing && (
           <div className="aviso">
-            Sumando stock al producto <strong>{existente.codigo}</strong> (stock actual: {existente.stock}).{' '}
-            <button type="button" className="link" onClick={() => { setExistente(null); setF(VACIO) }}>Cargar como nuevo</button>
+            Sumando stock al producto <strong>{existing.codigo}</strong> (stock actual: {existing.stock}).{' '}
+            <button type="button" className="link" onClick={() => { setExisting(null); setForm(EMPTY_FORM) }}>Cargar como nuevo</button>
           </div>
         )}
 
         <div className="campo-wrap">
-          <label className={errores.nombre ? 'campo con-error' : 'campo'}>
+          <label className={fieldErrors.nombre ? 'campo con-error' : 'campo'}>
             Nombre del producto
             <input
-              name="nombre" value={f.nombre} autoComplete="off" aria-invalid={!!errores.nombre}
-              onChange={(e) => { set('nombre', e.target.value); if (existente) setExistente(null) }}
+              name="nombre" value={form.nombre} autoComplete="off" aria-invalid={!!fieldErrors.nombre}
+              onChange={(e) => { setField('nombre', e.target.value); if (existing) setExisting(null) }}
             />
-            {errores.nombre && <span className="error">{errores.nombre}</span>}
+            {fieldErrors.nombre && <span className="error">{fieldErrors.nombre}</span>}
           </label>
-          {!edicion && !existente && f.nombre.trim().length >= 2 && sugerencias.length > 0 && (
-            <ul className="sugerencias" role="listbox">
-              {sugerencias.map((p) => (
-                <li key={p.codigo}>
-                  <button type="button" onClick={() => elegir(p)}>
-                    {p.nombre} · {p.marca} <small>{p.codigo} · stock {p.stock}</small>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+          <SuggestionList items={suggestions} onPick={pickExisting} detail={(p) => `${p.codigo} · stock ${p.stock}`} />
         </div>
 
         <div className="fila">
-          {campo('marca', 'Marca')}
-          {!edicion && campo('distribuidor', 'Distribuidor')}
+          {textField('marca', 'Marca')}
+          {!isEditing && textField('distribuidor', 'Distribuidor')}
         </div>
 
         <div className="campo">
           <span>Tipo</span>
           <div className="segmentos" role="radiogroup" aria-label="Tipo">
-            {(['unitario', 'pesable'] as Tipo[]).map((t) => (
+            {(['unitario', 'pesable'] as Tipo[]).map((tipo) => (
               <button
-                type="button" key={t} role="radio" aria-checked={f.tipo === t}
-                className={f.tipo === t ? 'activo' : ''} onClick={() => set('tipo', t)}
+                type="button" key={tipo} role="radio" aria-checked={form.tipo === tipo}
+                className={form.tipo === tipo ? 'activo' : ''} onClick={() => setField('tipo', tipo)}
               >
-                {t === 'unitario' ? 'Unitario' : 'Pesable'}
+                {tipo === 'unitario' ? 'Unitario' : 'Pesable'}
               </button>
             ))}
           </div>
-          {errores.tipo && <span className="error">{errores.tipo}</span>}
+          {fieldErrors.tipo && <span className="error">{fieldErrors.tipo}</span>}
         </div>
 
-        {pesable ? (
+        {isWeighed ? (
           <div className="fila">
-            {campo('precio_100g', 'Precio de venta por 100 gr', { inputMode: 'decimal' })}
-            {campo('precio_250g', 'Precio de venta por 250 gr', { inputMode: 'decimal' })}
+            {textField('precio_100g', 'Precio de venta por 100 gr', { inputMode: 'decimal' })}
+            {textField('precio_250g', 'Precio de venta por 250 gr', { inputMode: 'decimal' })}
           </div>
         ) : (
-          campo('precio', 'Precio de venta', { inputMode: 'decimal' })
+          textField('precio', 'Precio de venta', { inputMode: 'decimal' })
         )}
 
         <div className="fila">
-          {campo('precio_costo', 'Precio del costo', { inputMode: 'decimal' })}
-          {edicion
-            ? producto!.tipo === 'pesable' && pesable && (
+          {textField('precio_costo', 'Precio del costo', { inputMode: 'decimal' })}
+          {isEditing
+            ? showsStockField && (
               <label className="campo">
                 Stock disponible
-                <input value={stockPesable} inputMode="numeric" onChange={(e) => setStockPesable(e.target.value)} />
+                <input value={pesableStock} inputMode="numeric" onChange={(e) => setPesableStock(e.target.value)} />
               </label>
             )
-            : campo('cantidad', 'Cantidad ingresada', { inputMode: 'numeric' })}
+            : textField('cantidad', 'Cantidad ingresada', { inputMode: 'numeric' })}
         </div>
 
         <label className="check">
-          <input type="checkbox" checked={f.es_oferta} onChange={(e) => set('es_oferta', e.target.checked)} />
+          <input type="checkbox" checked={form.es_oferta} onChange={(e) => setField('es_oferta', e.target.checked)} />
           Es una oferta
         </label>
 
-        {errorGeneral && <div className="error" role="alert">{errorGeneral}</div>}
-        {exito && <div className="exito" role="status">{exito}</div>}
+        {generalError && <div className="error" role="alert">{generalError}</div>}
+        {success && <div className="exito" role="status">{success}</div>}
 
         <div className="acciones">
-          <button type="button" className="btn secundario" onClick={onClose}>{edicion ? 'Cancelar' : 'Cerrar'}</button>
-          <button type="submit" className="btn" disabled={enviando}>
-            {enviando ? 'Guardando…' : edicion ? 'Guardar cambios' : existente ? 'Sumar stock' : 'Guardar producto'}
+          <button type="button" className="btn secundario" onClick={onClose}>{isEditing ? 'Cancelar' : 'Cerrar'}</button>
+          <button type="submit" className="btn" disabled={submitting}>
+            {submitting ? 'Guardando…' : isEditing ? 'Guardar cambios' : existing ? 'Sumar stock' : 'Guardar producto'}
           </button>
         </div>
       </form>

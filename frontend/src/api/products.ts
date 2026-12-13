@@ -1,3 +1,4 @@
+/** Llamadas a la API de productos y de la carga masiva, más el aviso global "los productos cambiaron". */
 import { api, apiBlob } from './client'
 
 export type Tipo = 'pesable' | 'unitario'
@@ -32,25 +33,29 @@ export interface ProductoInput {
 
 export interface LoadResult { codigo: string; accion: 'created' | 'stock_added' | 'updated'; stock: number }
 
+/** Error o advertencia de una fila del Excel (`row` = número de fila en la planilla). */
 export interface RowIssue { row: number; codigo: string | null; field?: string; code: string; message: string }
+/** Informe de validar un Excel sin guardarlo. `batchId` solo existe si `canContinue` (no hay errores). */
 export interface DryRunResult {
   batchId: string | null
   canContinue: boolean
-  summary: { totalRows: number; newProducts: number; existingProducts: number; errorRows: number; unitsToAdd: number }
+  summary: { totalRows: number; newProducts: number; existingProducts: number; codesToGenerate: number; errorRows: number; unitsToAdd: number }
   errors: RowIssue[]; totalErrors: number; errorsTruncated: boolean
   warnings: RowIssue[]; totalWarnings: number; warningsTruncated: boolean
 }
 export interface CommitResult { batchId: string; created: number; updated: number; stockAdded: number }
 
-export const listProducts = (p: { q?: string; limit?: number; offset?: number }) => {
-  const qs = new URLSearchParams()
-  if (p.q) qs.set('q', p.q)
-  if (p.limit) qs.set('limit', String(p.limit))
-  if (p.offset) qs.set('offset', String(p.offset))
-  const s = qs.toString()
-  return api<{ items: Producto[]; total: number }>('GET', `/products${s ? `?${s}` : ''}`)
+/** Listado paginado de productos activos; `q` busca por nombre o código. */
+export const listProducts = (params: { q?: string; limit?: number; offset?: number }) => {
+  const query = new URLSearchParams()
+  if (params.q) query.set('q', params.q)
+  if (params.limit) query.set('limit', String(params.limit))
+  if (params.offset) query.set('offset', String(params.offset))
+  const queryString = query.toString()
+  return api<{ items: Producto[]; total: number }>('GET', `/products${queryString ? `?${queryString}` : ''}`)
 }
 
+/** Autocompletado por nombre o código (máx. 10). */
 export const suggestProducts = (q: string) =>
   api<{ items: Producto[] }>('GET', `/products/suggest?q=${encodeURIComponent(q)}`)
 
@@ -58,29 +63,35 @@ export const suggestProducts = (q: string) =>
 export const loadProduct = (input: ProductoInput, codigo?: string) =>
   api<LoadResult>('POST', '/products', { ...clean(input), ...(codigo ? { codigo } : {}) })
 
+/** Edita datos del catálogo (no stock ni código). */
 export const editProduct = (codigo: string, fields: Partial<Omit<ProductoInput, 'cantidad' | 'distribuidor'>>) =>
   api<{ codigo: string }>('PATCH', `/products/${encodeURIComponent(codigo)}`, clean(fields))
 
+/** Ajuste manual de stock: solo pesables. */
 export const adjustStock = (codigo: string, stock: number) =>
   api<{ codigo: string; stock: number }>('PATCH', `/products/${encodeURIComponent(codigo)}/stock`, { stock })
 
+/** Borrado lógico de uno o varios productos por código. */
 export const deleteProducts = (codes: string[]) =>
   api<{ deleted: string[]; warnings: { codigo: string; message: string }[] }>('DELETE', '/products', { codes })
 
+/** Paso 1 de la carga masiva: valida el archivo sin guardar. */
 export const dryRunImport = (file: File) => {
-  const fd = new FormData()
-  fd.append('file', file)
-  return api<DryRunResult>('POST', '/imports/products/dry-run', fd)
+  const formData = new FormData()
+  formData.append('file', file)
+  return api<DryRunResult>('POST', '/imports/products/dry-run', formData)
 }
+/** Paso 2: aplica el lote validado. */
 export const commitImport = (batchId: string) => api<CommitResult>('POST', `/imports/products/${batchId}/commit`)
 export const cancelImport = (batchId: string) => api<void>('DELETE', `/imports/products/${batchId}`)
 
+/** Descarga la plantilla Excel para la carga masiva. */
 export async function downloadTemplate() {
   const url = URL.createObjectURL(await apiBlob('/imports/products/template'))
-  const a = document.createElement('a')
-  a.href = url
-  a.download = 'plantilla-productos.xlsx'
-  a.click()
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'plantilla-productos.xlsx'
+  link.click()
   URL.revokeObjectURL(url)
 }
 
@@ -90,9 +101,10 @@ function clean(input: object) {
 }
 
 /** Aviso global: el listado de productos debe recargarse (tras cargar, importar, editar o eliminar). */
-const EVENT = 'productos-cambiaron'
-export const notifyProductsChanged = () => window.dispatchEvent(new Event(EVENT))
-export function onProductsChanged(fn: () => void) {
-  window.addEventListener(EVENT, fn)
-  return () => window.removeEventListener(EVENT, fn)
+const PRODUCTS_CHANGED_EVENT = 'productos-cambiaron'
+export const notifyProductsChanged = () => window.dispatchEvent(new Event(PRODUCTS_CHANGED_EVENT))
+/** Suscribe `listener` al aviso; devuelve la función para desuscribirse. */
+export function onProductsChanged(listener: () => void) {
+  window.addEventListener(PRODUCTS_CHANGED_EVENT, listener)
+  return () => window.removeEventListener(PRODUCTS_CHANGED_EVENT, listener)
 }

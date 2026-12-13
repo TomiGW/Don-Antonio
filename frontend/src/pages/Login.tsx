@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { Navigate, useNavigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 
+/** Pantalla de ingreso del administrador. Si ya hay sesión, redirige al inicio. */
 export default function Login() {
   const { token, login } = useAuth()
   const navigate = useNavigate()

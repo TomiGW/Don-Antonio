@@ -1,218 +1,198 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { ApiError } from '../api/client'
 import { suggestProducts, type Producto } from '../api/products'
-import { PESO_MAX_G, PESO_MIN_G, previewLabel, printLabel, type LabelPreview } from '../api/labels'
+import { WEIGHT_MAX_G, WEIGHT_MIN_G, previewLabel, printLabel, type LabelPreview } from '../api/labels'
+import { useProductSuggestions } from '../hooks/useProductSuggestions'
+import { formErrorsFrom, withoutKey } from '../utils/apiErrors'
+import { formatMoney, normalizeText } from '../utils/format'
 import Modal from './Modal'
+import SuggestionList from './SuggestionList'
 
-const money = (n: number) => n.toLocaleString('es-AR', { style: 'currency', currency: 'ARS' })
-const norm = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
+/** Peso en gramos si el texto es un entero válido (sin controlar el rango); si no, null. */
+const parseWeight = (text: string) => (/^\d{1,6}$/.test(text.trim()) ? Number(text.trim()) : null)
 
-/** Peso en gramos si el texto es un entero valido (sin rango), si no null. */
-const parsePeso = (s: string) => (/^\d{1,6}$/.test(s.trim()) ? Number(s.trim()) : null)
-
+/**
+ * Pop up "Generar una nueva etiqueta". El producto se elige por código o por nombre (autocompletado).
+ * Unitario: el precio es fijo. Pesable: se pide el peso en gramos. El valor y la vista previa de la etiqueta
+ * los calcula el backend (única fuente del cálculo); al confirmar se imprime en la impresora.
+ */
 export default function LabelModal({ onClose }: { onClose: () => void }) {
-  const [codigo, setCodigo] = useState('')
-  const [nombre, setNombre] = useState('')
-  const [peso, setPeso] = useState('')
-  const [producto, setProducto] = useState<Producto | null>(null)
-  const [sugerencias, setSugerencias] = useState<Producto[]>([])
+  const [code, setCode] = useState('')
+  const [name, setName] = useState('')
+  const [weight, setWeight] = useState('')
+  const [product, setProduct] = useState<Producto | null>(null)
   const [preview, setPreview] = useState<LabelPreview | null>(null)
-  const [errores, setErrores] = useState<Record<string, string>>({})
-  const [errorGeneral, setErrorGeneral] = useState('')
-  const [exito, setExito] = useState('')
-  const [enviando, setEnviando] = useState(false)
-  const seqNombre = useRef(0)
-  const seqCodigo = useRef(0)
-  const seqPreview = useRef(0)
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
+  const [generalError, setGeneralError] = useState('')
+  const [success, setSuccess] = useState('')
+  const [submitting, setSubmitting] = useState(false)
+  const lastCodeLookup = useRef(0)
+  const lastPreview = useRef(0)
+  const { suggestions, clear: clearSuggestions } = useProductSuggestions(name, !product)
 
-  const pesable = producto?.tipo === 'pesable'
-  const pesoNum = parsePeso(peso)
-  const pesoValido = pesoNum !== null && pesoNum >= PESO_MIN_G && pesoNum <= PESO_MAX_G
-  // Solo se muestra el calculo si corresponde al producto y peso actuales.
-  const listo = !!producto && (pesable ? pesoValido : true)
-  const vista = listo && preview?.codigo === producto.codigo && preview?.peso_g === (pesable ? pesoNum : null) ? preview : null
+  const isWeighed = product?.tipo === 'pesable'
+  const weightG = parseWeight(weight)
+  const weightIsValid = weightG !== null && weightG >= WEIGHT_MIN_G && weightG <= WEIGHT_MAX_G
+  const isReadyToPreview = !!product && (isWeighed ? weightIsValid : true)
+  // Solo se muestra el cálculo si corresponde al producto y peso actuales (descarta vistas previas viejas).
+  const currentPreview = isReadyToPreview && preview?.codigo === product.codigo && preview?.peso_g === (isWeighed ? weightG : null) ? preview : null
   // La imagen vive solo en memoria (data URI dentro de un <img>: no ejecuta scripts ni se guarda).
-  const svgSrc = vista?.svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(vista.svg)}` : null
+  const previewImageSrc = currentPreview?.svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(currentPreview.svg)}` : null
 
-  function limpiarError(k: string) {
-    setErrores((prev) => { if (!prev[k]) return prev; const { [k]: _, ...rest } = prev; return rest })
-    setErrorGeneral(''); setExito('')
+  function clearFieldError(key: string) {
+    setFieldErrors((prev) => withoutKey(prev, key))
+    setGeneralError(''); setSuccess('')
   }
 
-  function elegir(p: Producto) {
-    setProducto(p); setCodigo(p.codigo); setNombre(p.nombre); setSugerencias([]); setPeso(''); setPreview(null)
-    setErrores({}); setErrorGeneral('')
+  function showError(e: unknown) {
+    const { byField, general } = formErrorsFrom(e)
+    setFieldErrors(byField)
+    setGeneralError(general)
   }
 
-  // Autocompletado por nombre (solo mientras no haya producto elegido).
-  useEffect(() => {
-    if (producto || nombre.trim().length < 2) return // la lista se oculta en el render
-    const mi = ++seqNombre.current
-    const t = setTimeout(() => {
-      suggestProducts(nombre.trim())
-        .then((r) => { if (mi === seqNombre.current) setSugerencias(r.items) })
-        .catch(() => { if (mi === seqNombre.current) setSugerencias([]) })
-    }, 250)
-    return () => clearTimeout(t)
-  }, [nombre, producto])
+  function chooseProduct(p: Producto) {
+    setProduct(p); setCode(p.codigo); setName(p.nombre); clearSuggestions(); setWeight(''); setPreview(null)
+    setFieldErrors({}); setGeneralError('')
+  }
 
-  // Si se escribe un codigo existente, se resuelve el producto.
+  /** Cambió el código o el nombre a mano: se descarta el producto elegido y lo que dependía de él. */
+  function forgetProduct(keep: 'code' | 'name') {
+    setProduct(null); setWeight(''); setPreview(null)
+    if (keep === 'code') setName(''); else setCode('')
+  }
+
+  // Si se escribe un código existente, se resuelve el producto.
   useEffect(() => {
-    const c = codigo.trim()
-    if (producto || c.length < 1) return
-    const mi = ++seqCodigo.current
-    const t = setTimeout(() => {
-      suggestProducts(c)
+    const typedCode = code.trim()
+    if (product || typedCode.length < 1) return
+    const requestId = ++lastCodeLookup.current
+    const timer = setTimeout(() => {
+      suggestProducts(typedCode)
         .then((r) => {
-          if (mi !== seqCodigo.current) return
-          const p = r.items.find((x) => x.codigo.toLowerCase() === c.toLowerCase())
-          if (p) elegir(p)
+          if (requestId !== lastCodeLookup.current) return
+          const match = r.items.find((x) => x.codigo.toLowerCase() === typedCode.toLowerCase())
+          if (match) chooseProduct(match)
         })
         .catch(() => undefined)
     }, 300)
-    return () => clearTimeout(t)
-  }, [codigo, producto])
+    return () => clearTimeout(timer)
+  }, [code, product]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Valor y vista previa calculados por el backend: al elegir un unitario, o al indicar un peso valido en un pesable.
+  // Valor y vista previa calculados por el backend: al elegir un unitario, o al indicar un peso válido en un pesable.
   useEffect(() => {
-    if (!producto || (producto.tipo === 'pesable' && !pesoValido)) return // el render ignora previews viejos
-    const mi = ++seqPreview.current
-    const t = setTimeout(() => {
-      previewLabel({ codigo: producto.codigo, ...(producto.tipo === 'pesable' ? { peso_g: pesoNum! } : {}) })
-        .then((r) => { if (mi === seqPreview.current) setPreview(r) })
-        .catch((e) => { if (mi === seqPreview.current) { setPreview(null); manejarError(e) } })
+    if (!product || (product.tipo === 'pesable' && !weightIsValid)) return // el render ignora vistas previas viejas
+    const requestId = ++lastPreview.current
+    const timer = setTimeout(() => {
+      previewLabel({ codigo: product.codigo, ...(product.tipo === 'pesable' ? { peso_g: weightG! } : {}) })
+        .then((r) => { if (requestId === lastPreview.current) setPreview(r) })
+        .catch((e) => { if (requestId === lastPreview.current) { setPreview(null); showError(e) } })
     }, 250)
-    return () => clearTimeout(t)
-  }, [producto, peso]) // eslint-disable-line react-hooks/exhaustive-deps
+    return () => clearTimeout(timer)
+  }, [product, weight]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  function manejarError(e: unknown) {
-    if (e instanceof ApiError) {
-      const porCampo: Record<string, string> = {}
-      for (const d of e.details) if (d.field && !porCampo[d.field]) porCampo[d.field] = d.message
-      setErrores(porCampo)
-      setErrorGeneral(Object.keys(porCampo).length ? '' : e.message)
-    } else setErrorGeneral('Ocurrió un error inesperado.')
+  /** Se escribió un nombre sin elegirlo de la lista: se intenta resolver por coincidencia exacta. */
+  async function resolveTypedName() {
+    if (!name.trim()) { setFieldErrors({ nombre: "Falta cargar el siguiente dato: 'nombre'." }); return }
+    setSubmitting(true)
+    try {
+      const { items } = await suggestProducts(name.trim())
+      const exact = items.filter((x) => normalizeText(x.nombre) === normalizeText(name))
+      if (exact.length === 1) chooseProduct(exact[0]!)
+      else if (exact.length > 1) setFieldErrors({ nombre: 'Hay más de un producto con ese nombre. Elegí uno de la lista.' })
+      else setFieldErrors({ nombre: 'No se encontró ese producto. Elegí uno de la lista.' })
+    } catch (e) { showError(e) } finally { setSubmitting(false) }
   }
 
   async function onSubmit(ev: FormEvent) {
     ev.preventDefault()
-    setErrores({}); setErrorGeneral(''); setExito('')
-    if (!producto) {
-      // Nombre escrito sin elegir de la lista: se intenta resolver por coincidencia exacta.
-      if (!nombre.trim()) { setErrores({ nombre: "Falta cargar el siguiente dato: 'nombre'." }); return }
-      setEnviando(true)
-      try {
-        const r = await suggestProducts(nombre.trim())
-        const exactos = r.items.filter((x) => norm(x.nombre) === norm(nombre))
-        if (exactos.length === 1) elegir(exactos[0]!)
-        else if (exactos.length > 1) setErrores({ nombre: 'Hay más de un producto con ese nombre. Elegí uno de la lista.' })
-        else setErrores({ nombre: 'No se encontró ese producto. Elegí uno de la lista.' })
-      } catch (e) { manejarError(e) } finally { setEnviando(false) }
+    setFieldErrors({}); setGeneralError(''); setSuccess('')
+    if (!product) return resolveTypedName()
+    if (isWeighed && !weightIsValid) {
+      setFieldErrors({ peso_g: weightG === null ? "Falta cargar el siguiente dato: 'peso'." : `El peso debe estar entre ${WEIGHT_MIN_G} g y ${WEIGHT_MAX_G / 1000} kg.` })
       return
     }
-    if (pesable && !pesoValido) {
-      setErrores({ peso_g: pesoNum === null ? "Falta cargar el siguiente dato: 'peso'." : `El peso debe estar entre ${PESO_MIN_G} g y ${PESO_MAX_G / 1000} kg.` })
-      return
-    }
-    setEnviando(true)
+    setSubmitting(true)
     try {
-      const r = await printLabel({ codigo: producto.codigo, ...(pesable ? { peso_g: pesoNum! } : {}) })
-      setExito(`Etiqueta enviada a la impresora (${r.codigo} · ${money(r.precio)}).`)
-      setCodigo(''); setNombre(''); setPeso(''); setProducto(null); setPreview(null)
+      const result = await printLabel({ codigo: product.codigo, ...(isWeighed ? { peso_g: weightG! } : {}) })
+      setSuccess(`Etiqueta enviada a la impresora (${result.codigo} · ${formatMoney(result.precio)}).`)
+      setCode(''); setName(''); setWeight(''); setProduct(null); setPreview(null)
     } catch (e) {
-      manejarError(e)
+      showError(e)
     } finally {
-      setEnviando(false)
+      setSubmitting(false)
     }
   }
 
   return (
     <Modal titulo="Generar una nueva etiqueta" onClose={onClose}>
       <form className="form" onSubmit={onSubmit} noValidate>
-        <label className={errores.codigo ? 'campo con-error' : 'campo'}>
+        <label className={fieldErrors.codigo ? 'campo con-error' : 'campo'}>
           Código del producto (opcional)
           <input
-            name="codigo" value={codigo} autoComplete="off" maxLength={32}
-            onChange={(e) => {
-              setCodigo(e.target.value); limpiarError('codigo')
-              if (producto) { setProducto(null); setNombre(''); setPeso(''); setPreview(null) }
-            }}
+            name="codigo" value={code} autoComplete="off" maxLength={32}
+            onChange={(e) => { setCode(e.target.value); clearFieldError('codigo'); if (product) forgetProduct('code') }}
           />
-          {errores.codigo && <span className="error">{errores.codigo}</span>}
+          {fieldErrors.codigo && <span className="error">{fieldErrors.codigo}</span>}
         </label>
 
         <div className="campo-wrap">
-          <label className={errores.nombre ? 'campo con-error' : 'campo'}>
+          <label className={fieldErrors.nombre ? 'campo con-error' : 'campo'}>
             Nombre del producto
             <input
-              name="nombre" value={nombre} autoComplete="off" aria-invalid={!!errores.nombre} maxLength={200}
-              onChange={(e) => {
-                setNombre(e.target.value); limpiarError('nombre')
-                if (producto) { setProducto(null); setCodigo(''); setPeso(''); setPreview(null) }
-              }}
+              name="nombre" value={name} autoComplete="off" aria-invalid={!!fieldErrors.nombre} maxLength={200}
+              onChange={(e) => { setName(e.target.value); clearFieldError('nombre'); if (product) forgetProduct('name') }}
             />
-            {errores.nombre && <span className="error">{errores.nombre}</span>}
+            {fieldErrors.nombre && <span className="error">{fieldErrors.nombre}</span>}
           </label>
-          {!producto && nombre.trim().length >= 2 && sugerencias.length > 0 && (
-            <ul className="sugerencias" role="listbox">
-              {sugerencias.map((p) => (
-                <li key={p.codigo}>
-                  <button type="button" onClick={() => elegir(p)}>
-                    {p.nombre} · {p.marca} <small>{p.codigo} · {p.tipo}</small>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          )}
+          <SuggestionList items={suggestions} onPick={chooseProduct} detail={(p) => `${p.codigo} · ${p.tipo}`} />
         </div>
 
-        {producto && !pesable && (
+        {product && !isWeighed && (
           <label className="campo">
             Precio
-            <input value={producto.precio === null ? '' : money(producto.precio)} readOnly tabIndex={-1} />
+            <input value={product.precio === null ? '' : formatMoney(product.precio)} readOnly tabIndex={-1} />
           </label>
         )}
 
-        {pesable && (
+        {isWeighed && (
           <>
-            <label className={errores.peso_g ? 'campo con-error' : 'campo'}>
-              Peso (gramos, mínimo {PESO_MIN_G} g)
+            <label className={fieldErrors.peso_g ? 'campo con-error' : 'campo'}>
+              Peso (gramos, mínimo {WEIGHT_MIN_G} g)
               <input
-                name="peso_g" value={peso} inputMode="numeric" autoComplete="off" maxLength={6}
-                aria-invalid={!!errores.peso_g}
-                onChange={(e) => { setPeso(e.target.value); limpiarError('peso_g') }}
+                name="peso_g" value={weight} inputMode="numeric" autoComplete="off" maxLength={6}
+                aria-invalid={!!fieldErrors.peso_g}
+                onChange={(e) => { setWeight(e.target.value); clearFieldError('peso_g') }}
               />
-              {errores.peso_g && <span className="error">{errores.peso_g}</span>}
+              {fieldErrors.peso_g && <span className="error">{fieldErrors.peso_g}</span>}
             </label>
             <div className="fila">
               <label className="campo">
                 Valor de venta
-                <input value={vista?.precio != null ? money(vista.precio) : ''} readOnly tabIndex={-1} />
+                <input value={currentPreview?.precio != null ? formatMoney(currentPreview.precio) : ''} readOnly tabIndex={-1} />
               </label>
               <label className="campo">
                 Precio por kg
-                <input value={vista?.precio_kg != null ? money(vista.precio_kg) : ''} readOnly tabIndex={-1} />
+                <input value={currentPreview?.precio_kg != null ? formatMoney(currentPreview.precio_kg) : ''} readOnly tabIndex={-1} />
               </label>
             </div>
           </>
         )}
 
-        {producto && (
+        {product && (
           <div className="etiqueta-preview" aria-label="Vista previa de la etiqueta">
-            {svgSrc
-              ? <img src={svgSrc} alt={`Vista previa de la etiqueta de ${producto.nombre}`} width={324} height={258} />
+            {previewImageSrc
+              ? <img src={previewImageSrc} alt={`Vista previa de la etiqueta de ${product.nombre}`} width={324} height={258} />
               : <p className="apagado">Ingresá el peso para ver la vista previa de la etiqueta.</p>}
             <small className="apagado">Vista previa aproximada: la impresora usa sus propias fuentes.</small>
           </div>
         )}
 
-        {errorGeneral && <div className="error" role="alert">{errorGeneral}</div>}
-        {exito && <div className="exito" role="status">{exito}</div>}
+        {generalError && <div className="error" role="alert">{generalError}</div>}
+        {success && <div className="exito" role="status">{success}</div>}
 
         <div className="acciones">
           <button type="button" className="btn secundario" onClick={onClose}>Cerrar</button>
-          <button type="submit" className="btn" disabled={enviando || (pesable && !pesoValido)}>
-            {enviando ? 'Imprimiendo…' : 'Imprimir etiqueta'}
+          <button type="submit" className="btn" disabled={submitting || (isWeighed && !weightIsValid)}>
+            {submitting ? 'Imprimiendo…' : 'Imprimir etiqueta'}
           </button>
         </div>
       </form>
