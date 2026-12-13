@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import ImportModal from './ImportModal'
 import ProductFormModal from './ProductFormModal'
+import LabelModal from './LabelModal'
 
-type Abierto = null | 'manual' | 'masiva'
+type Abierto = null | 'manual' | 'masiva' | 'etiqueta'
 
 /** Boton "+" flotante (abajo a la derecha) presente en todas las paginas. */
 export default function AddMenu() {
@@ -21,6 +22,7 @@ export default function AddMenu() {
           <div className="fab-menu" role="menu">
             <button role="menuitem" onClick={() => elegir('manual')}>Añadir un nuevo producto</button>
             <button role="menuitem" onClick={() => elegir('masiva')}>Cargar varios productos</button>
+            <button role="menuitem" onClick={() => elegir('etiqueta')}>Generar una nueva etiqueta</button>
           </div>
         )}
         <button
@@ -34,6 +36,7 @@ export default function AddMenu() {
       </div>
       {abierto === 'manual' && <ProductFormModal onClose={() => setAbierto(null)} />}
       {abierto === 'masiva' && <ImportModal onClose={() => setAbierto(null)} />}
+      {abierto === 'etiqueta' && <LabelModal onClose={() => setAbierto(null)} />}
     </>
   )
 }
