@@ -16,6 +16,8 @@ Se necesita un **sitio web de administración** para registrar ventas y compras 
 
 Barra superior en **todas** las páginas: **buscador general** (productos, ventas/tickets, distribuidores) **[Supuesto sobre qué entidades busca; el cliente solo pidió "un buscador general"]**.
 
+Boton de añadir en **todas** las paginas en la esquina inferior derecha, dicho boton muestra las opciones de: Añadir un nuevo producto o Cargar varios productos
+
 ### 2.1 Panel principal (dashboard)
 - **Métricas de ventas del mes** actual y su **comparativa con el mes anterior**.
 - **Ranking de productos más vendidos**, filtrable por **última semana / mes / año**.
@@ -25,21 +27,29 @@ Barra superior en **todas** las páginas: **buscador general** (productos, venta
 - Listado de **todas las ventas realizadas**.
 - Vista de **detalle de una venta** por su **número identificador**: ticket o factura generada y los productos vendidos.
 
-### 2.3 Ingresos de stock
-- Listado de los ingresos de stock de productos.
-- El usuario **carga manualmente** nuevo stock con: precio de costo del ingreso, fecha y cantidad de productos ingresados.
-
-### 2.4 Productos (página de apoyo)
-No está en `context.md`; se agregó en el mock porque los datos de producto necesitan una vista. Catálogo con alta, edición y marcado de "destacado". **[Confirmar con el cliente]**
+### 2.3 Productos (página de apoyo)
+No está en `context.md`; se agregó en el mock porque los datos de producto necesitan una vista. 
+Listado con todos los productos cargados en el sistema, cuenta con la opcion de eliminar o editar un producto en particual (dentro del label del producto) o eliminar multiples productos (habilitando la opcion de seleccionar multiples para luego eliminarlos).
 
 ## 3. Modelo de datos (según el cliente)
 
 ### Producto (a la venta)
 - Nombre del producto
-- Foto del producto
-- Precio
+- Foto del producto (si corresponde)
+- Codigo del producto (unico e inrrepetible)
+- Pesable o unitario
+- Precio ->
+    * En caso de ser Pesable debe de aparecer 2 campos de precio:
+      + Uno que sea para los 100 gr
+      + Uno que sea para los 250 gr
+    * En caso de ser Unitaro, un unico campo de precio
 - Stock disponible
 - Fecha del último ingreso de stock
+
+Respecto al precio para los productos pesables:
+  * Existen 2 valores porque va a depender de si la venta se realiza con un pedido mayor a 250 gr o menor a este, en base a eso se define un valor u otro.
+  * Para no cargar 2 productos iguales pero con diferente precio, se va a guardar en todos los prodcutos pesables esta distincion
+  * A la hora de realizar una venta, el sistema debe de calcular segun el pedido pasado el precio a utilizar.
 
 ### Ticket (venta)
 - Foto / PDF del ticket digital
@@ -48,9 +58,15 @@ No está en `context.md`; se agregó en el mock porque los datos de producto nec
 - Precio final del ticket
 
 ### Ingreso de stock (carga de stock)
-- Nombre del stock ingresado
-- Hora y fecha del ingreso
+- Nombre y marca del producto ingresado
+- Fecha del ingreso
 - Precio de costo
+- Pesable o unitario
+- Precio de venta ->
+  * En caso de ser Pesable debe de aparecer 2 campos de precio:
+      + Uno que sea para los 100 gr
+      + Uno que sea para los 250 gr
+    * En caso de ser Unitaro, un unico campo de precio
 - Distribuidor
 - (Además, por la descripción de la página 2.3: **cantidad** ingresada)
 

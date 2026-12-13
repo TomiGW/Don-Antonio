@@ -16,21 +16,27 @@ Una tercera pagina donde se pueda visualizar los ingresos de stock de productos.
 
 Las caracteristicas iniciales de los productos a vender serian:
   * Nombre del producto
-  * Foto del producto
-  * Precio
+  * Codigo del producto (unico e inrrepetible)
+  * Foto del producto (si corresponde)
+  * Precio (por unidad o peso segun correponda)
   * Stock disponible
   * Ultimo ingreso de Stock
+  * Pesable o unitario
 
 Las caracteristicas de los tickets seria:
   * Foto/pdf del ticket digital
   * Hora y fecha de este
   * Lista de los productos vendidos
   * Precio final del ticket
+  
 
 Las caracteristicas de la carga de stock seria:
-  * Nombre del stock ingresado
-  * Hora y fecha del  ingreso
+  * Nombre y marca del producto ingresado
+  * Codigo del producto (unico e inrrepetible)
+  * Fecha del  ingreso
   * Precio del costo
+  * Precio de venta (por unidad o peso segun corresponda)
+  * Pesable o unitario
   * Distribuidor 
 
 
@@ -38,5 +44,4 @@ El panel de los productos a vender, estos mismos serian unicos, siendo que no se
 
 El panel del ingreso del stock, se podria tener multiples elementos de un mismo producto, siendo la diferencia el distribuidor y fecha y hora.
 
-Los tickets tendrian que ser unicos por su identificador.
 

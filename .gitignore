@@ -24,3 +24,8 @@ terraform.rc
 .DS_Store
 Thumbs.db
 backend.hcl
+
+# Variables de entorno
+.env
+.env.*
+!.env.example
