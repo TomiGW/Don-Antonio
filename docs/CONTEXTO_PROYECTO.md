@@ -16,7 +16,7 @@ Se necesita un **sitio web de administración** para registrar ventas y compras 
 
 Barra superior en **todas** las páginas: **buscador general** (productos, ventas/tickets, distribuidores) **[Supuesto sobre qué entidades busca; el cliente solo pidió "un buscador general"]**.
 
-Boton de añadir en **todas** las paginas en la esquina inferior derecha, dicho boton muestra las opciones de: Añadir un nuevo producto o Cargar varios productos
+Boton de añadir en **todas** las paginas en la esquina inferior derecha, dicho boton muestra las opciones de: Añadir un nuevo producto, Cargar varios productos o Generar una nueva etiqueta (ver `etiquetas.md`)
 
 ### 2.1 Panel principal (dashboard)
 - **Métricas de ventas del mes** actual y su **comparativa con el mes anterior**.

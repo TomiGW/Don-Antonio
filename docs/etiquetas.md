@@ -1,0 +1,37 @@
+# Etiquetas de precio
+
+Generación e impresión de etiquetas de precio en la impresora térmica **SCH-370B** (conexión USB, spooler de Windows).
+Por ahora toda la app corre en la PC del local; la migración a la nube queda para después (ahí hará falta un agente local o un driver `tcp`).
+
+## Frontend
+Botón "+" → **Generar una nueva etiqueta** (pop up). Campos editables: código (opcional), nombre del producto (autocompletado) y peso.
+- **Unitario**: el precio se completa solo y no se puede modificar; no hay campo de peso.
+- **Pesable**: se indica el peso en gramos (mín. 100 g, máx. 50 kg) y se muestra el valor de venta y el precio por kg calculados por el backend.
+
+## Backend (`/api/v1`, requiere JWT)
+| Ruta | Descripción |
+|---|---|
+| `POST /labels/preview` `{codigo?, nombre?, peso_g?}` | Calcula precio (y precio/kg) sin imprimir |
+| `POST /labels` mismo body | Calcula, genera TSPL e imprime. Máx. 30/min. 502 `PRINTER_ERROR` si la impresora falla |
+
+Debe venir `codigo` o `nombre` (por nombre exacto sin tildes/mayúsculas; si hay más de uno → 422 `AMBIGUOUS_PRODUCT`).
+
+### Cálculo (pesables)
+- peso < 250 g → `precio_100g / 100 × peso`
+- peso ≥ 250 g → `precio_250g / 250 × peso`
+- precio por kg = `precio_100g × 10` o `precio_250g × 4` según el tramo aplicado.
+Todo en centavos enteros, redondeado al centavo.
+
+### Contenido de la etiqueta (54 × 43 mm)
+Nombre (hasta 2 líneas) · peso (solo pesables) · precio total · precio por kg (solo pesables) · fecha y hora (America/Argentina/Buenos_Aires) · código.
+
+### Impresora (TSPL)
+`SIZE 54 mm,43 mm` · `GAP 5 mm,0 mm` · `SPEED 5` · `DENSITY 7` · `CODEPAGE 1252` (acentos y ñ; el buffer se envía en latin1).
+El texto se sanitiza (sin comillas, barras ni caracteres de control) para evitar inyección de comandos TSPL.
+
+Variables de entorno: `PRINTER_DRIVER` (`windows` por defecto en Windows, `tcp`, `none`), `PRINTER_NAME` (`SCH-370B`), `PRINTER_HOST`/`PRINTER_PORT` (driver `tcp`), `PRINTER_TIMEOUT_MS`.
+El driver `windows` envía los bytes en modo RAW al spooler (`winspool.drv` vía PowerShell), así que el nombre debe coincidir con el de la impresora instalada en Windows.
+
+## Pendiente
+- Ajustar posiciones/tamaños de fuente al probar con la impresora real (constantes en `backend/src/printing/tspl.ts`).
+- Ventas y facturas (también se imprimirán por esta impresora; `Printer` está pensado para reutilizarse).
