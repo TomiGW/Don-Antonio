@@ -1,0 +1,297 @@
+#cloud-config
+# Servidor estático para Don Antonio: nginx + deploy por polling a Object Storage.
+package_update: false
+
+write_files:
+  - path: /opt/don-antonio/nginx.conf
+    permissions: "0644"
+    content: |
+      user nginx;
+      worker_processes auto;
+      error_log /var/log/nginx/error.log warn;
+      pid /run/nginx.pid;
+
+      events { worker_connections 1024; }
+
+      http {
+        include /etc/nginx/mime.types;
+        default_type application/octet-stream;
+        server_tokens off;
+        sendfile on;
+        keepalive_timeout 15;
+        client_max_body_size 1k;
+
+        gzip on;
+        gzip_types text/css application/javascript application/json image/svg+xml text/plain;
+
+        limit_req_zone $binary_remote_addr zone=perip:10m rate=30r/s;
+
+        # Cualquier request sin el Host correcto (acceso por IP, escaneos): se corta sin responder.
+        server {
+          listen 80 default_server;
+          server_name _;
+          return 444;
+        }
+
+        server {
+          listen 80;
+          server_name ${domain_name};
+          return 301 http://www.${domain_name}$request_uri;
+        }
+
+        server {
+          listen 80;
+          server_name www.${domain_name};
+
+          root /var/www/don-antonio/current;
+          index index.html;
+
+          # Solo GET/HEAD: es un sitio estático
+          if ($request_method !~ ^(GET|HEAD)$) { return 405; }
+
+          # Assets con hash de Vite: cache largo
+          location /assets/ {
+            include /etc/nginx/security-headers.conf;
+            add_header Cache-Control "public, max-age=31536000, immutable";
+            try_files $uri =404;
+          }
+
+          # SPA: cualquier ruta cae en index.html (React Router)
+          location / {
+            include /etc/nginx/security-headers.conf;
+            add_header Cache-Control "no-cache";
+            limit_req zone=perip burst=60 nodelay;
+            try_files $uri $uri/ /index.html;
+          }
+
+          location ~ /\. { deny all; }
+        }
+      }
+
+  - path: /opt/don-antonio/security-headers.conf
+    permissions: "0644"
+    content: |
+      add_header X-Content-Type-Options "nosniff" always;
+      add_header X-Frame-Options "DENY" always;
+      add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+      add_header Permissions-Policy "camera=(), microphone=(), geolocation=()" always;
+      add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+
+  - path: /opt/don-antonio/placeholder.html
+    permissions: "0644"
+    content: |
+      <!doctype html>
+      <html lang="es"><head><meta charset="utf-8"><title>Don Antonio</title></head>
+      <body><h1>Don Antonio</h1><p>Servidor listo. Esperando el primer despliegue.</p></body></html>
+
+  - path: /usr/local/sbin/don-antonio-deploy
+    permissions: "0750"
+    content: |
+      #!/bin/bash
+      # Descarga la release indicada por el objeto "current" del bucket y la activa de forma atomica.
+      set -euo pipefail
+      export OCI_CLI_AUTH=instance_principal
+      NS="${namespace}"
+      BUCKET="${bucket_name}"
+      BASE=/var/www/don-antonio
+
+      cur=$(oci os object get --namespace-name "$NS" --bucket-name "$BUCKET" --name current --file - 2>/dev/null | tr -d '[:space:]') || exit 0
+      [ -n "$cur" ] || exit 0
+      [[ "$cur" =~ ^releases/[A-Za-z0-9._-]+\.tar\.gz$ ]] || { echo "puntero invalido: $cur" >&2; exit 1; }
+
+      id=$(basename "$cur" .tar.gz)
+      [ "$id" != "$(cat $BASE/.version 2>/dev/null || true)" ] || exit 0
+
+      tmp=$(mktemp -d)
+      trap 'rm -rf "$tmp"' EXIT
+      oci os object get --namespace-name "$NS" --bucket-name "$BUCKET" --name "$cur" --file "$tmp/release.tar.gz"
+
+      dest="$BASE/releases/$id"
+      rm -rf "$dest"; mkdir -p "$dest"
+      tar -xzf "$tmp/release.tar.gz" -C "$dest" --no-same-owner
+      [ -f "$dest/index.html" ] || { echo "release sin index.html" >&2; rm -rf "$dest"; exit 1; }
+
+      restorecon -R "$dest" || true
+      ln -sfn "releases/$id" "$BASE/current.new"
+      mv -T "$BASE/current.new" "$BASE/current"
+      echo "$id" > "$BASE/.version"
+
+      # Conservar solo las 3 releases mas recientes
+      ls -1dt $BASE/releases/*/ | tail -n +4 | xargs -r rm -rf
+
+  - path: /etc/systemd/system/don-antonio-deploy.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Deploy del frontend de Don Antonio desde Object Storage
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/sbin/don-antonio-deploy
+
+  - path: /etc/systemd/system/don-antonio-deploy.timer
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Chequea nuevas releases cada minuto
+
+      [Timer]
+      OnBootSec=30s
+      OnUnitActiveSec=60s
+      AccuracySec=5s
+
+      [Install]
+      WantedBy=timers.target
+
+%{ if has_files_volume ~}
+  - path: /usr/local/sbin/don-antonio-mount-volume
+    permissions: "0750"
+    content: |
+      ${indent(6, mount_script)}
+
+  - path: /etc/don-antonio/backup-public.asc
+    permissions: "0644"
+    content: |
+      ${indent(6, backup_gpg_public_key)}
+
+  # Envia archivos nuevos (tickets/fotos) cifrados al bucket de transito; la PC del local los drena.
+  # Se pausa solo si el cupo gratuito de Object Storage supera el umbral.
+  - path: /usr/local/sbin/don-antonio-files-ship
+    permissions: "0750"
+    content: |
+      #!/bin/bash
+      set -euo pipefail
+      export OCI_CLI_AUTH=instance_principal
+      NS="${namespace}"
+      TRANSIT="${transit_bucket}"
+      BUCKETS="${all_buckets}"
+      FREE_GB=${storage_free_gb}
+      THRESH=${ship_threshold_pct}
+      SRC=/srv/files/data
+      STATE=/var/lib/don-antonio
+      mkdir -p $STATE
+      RECIP=$(cat /etc/don-antonio/backup-recipient 2>/dev/null || true)
+      [ -n "$RECIP" ] || { echo "sin clave GPG publica: no se envian archivos" >&2; exit 0; }
+      mountpoint -q /srv/files || { echo "volumen de archivos no montado" >&2; exit 1; }
+
+      used=0
+      for b in $BUCKETS; do
+        s=$(oci os bucket get --namespace-name "$NS" --bucket-name "$b" --fields approximateSize --query 'data."approximate-size"' --raw-output 2>/dev/null || echo 0)
+        [[ "$s" =~ ^[0-9]+$ ]] || s=0
+        used=$((used + s))
+      done
+      pct=$(awk -v u="$used" -v q="$FREE_GB" 'BEGIN{printf "%d", u/(q*1073741824)*100}')
+      if [ "$pct" -ge "$THRESH" ]; then
+        echo "Object Storage al $pct% (umbral $THRESH%): envio de archivos en pausa" >&2
+        exit 0
+      fi
+
+      marker=$STATE/files.marker
+      new=$STATE/files.marker.new
+      touch "$new"
+      list=$(mktemp)
+      tmp=$(mktemp -d)
+      trap 'rm -rf "$list" "$tmp"' EXIT
+      mkdir -p $SRC
+      if [ -f "$marker" ]; then
+        find $SRC -type f -newer "$marker" -print0 > "$list"
+      else
+        find $SRC -type f -print0 > "$list"
+      fi
+      if [ ! -s "$list" ]; then mv "$new" "$marker"; exit 0; fi
+
+      ts=$(date -u +%Y%m%dT%H%M%SZ)
+      out="$tmp/files-$ts.tar.gz.gpg"
+      tar --null -T "$list" -czf - | gpg --batch --yes --trust-model always --encrypt -r "$RECIP" -o "$out"
+      (cd "$tmp" && sha256sum "files-$ts.tar.gz.gpg" > "files-$ts.tar.gz.gpg.sha256")
+      oci os object put --namespace-name "$NS" --bucket-name "$TRANSIT" --name "files/files-$ts.tar.gz.gpg" --file "$out" --force
+      oci os object put --namespace-name "$NS" --bucket-name "$TRANSIT" --name "files/files-$ts.tar.gz.gpg.sha256" --file "$out.sha256" --force
+      mv "$new" "$marker"
+
+  - path: /etc/systemd/system/don-antonio-files-ship.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Envia archivos nuevos al bucket de transito (cifrados)
+      After=network-online.target
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/sbin/don-antonio-files-ship
+
+  - path: /etc/systemd/system/don-antonio-files-ship.timer
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Envio nocturno de archivos
+      [Timer]
+      OnCalendar=*-*-* 07:00:00
+      Persistent=true
+      [Install]
+      WantedBy=timers.target
+
+  # Metricas custom para las alarmas (uso de disco)
+  - path: /usr/local/sbin/don-antonio-metrics
+    permissions: "0750"
+    content: |
+      #!/bin/bash
+      set -uo pipefail
+      export OCI_CLI_AUTH=instance_principal
+      now=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
+      disk=$(df --output=pcent /srv/files 2>/dev/null | tail -1 | tr -dc 0-9)
+      [ -n "$disk" ] || exit 0
+      json='[{"namespace":"${metrics_namespace}","compartmentId":"${compartment_id}","name":"disk_used_pct","dimensions":{"host":"web"},"datapoints":[{"timestamp":"'$now'","value":'$disk'}]}]'
+      oci monitoring metric-data post --endpoint "https://telemetry-ingestion.${region}.oraclecloud.com" --metric-data "$json" >/dev/null
+
+  - path: /etc/systemd/system/don-antonio-metrics.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Publica metricas de uso en OCI Monitoring
+      After=network-online.target
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/sbin/don-antonio-metrics
+
+  - path: /etc/systemd/system/don-antonio-metrics.timer
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=Metricas cada hora
+      [Timer]
+      OnBootSec=5min
+      OnUnitActiveSec=1h
+      [Install]
+      WantedBy=timers.target
+
+%{ endif ~}
+runcmd:
+  - [bash, -c, "command -v oci >/dev/null || dnf install -y oraclelinux-developer-release-el9 python39-oci-cli"]
+  - [dnf, install, -y, nginx]
+  - [bash, -c, "mkdir -p /var/www/don-antonio/releases/placeholder && cp /opt/don-antonio/placeholder.html /var/www/don-antonio/releases/placeholder/index.html && ln -sfn releases/placeholder /var/www/don-antonio/current"]
+  - [bash, -c, "restorecon -R /var/www/don-antonio || true"]
+  - [install, -m, "0644", /opt/don-antonio/nginx.conf, /etc/nginx/nginx.conf]
+  - [install, -m, "0644", /opt/don-antonio/security-headers.conf, /etc/nginx/security-headers.conf]
+  - [bash, -c, "nginx -t"]
+  # Firewall del host: solo HTTP (defensa en profundidad sobre el NSG)
+  - [systemctl, enable, --now, firewalld]
+  - [bash, -c, "for s in $(firewall-cmd --permanent --list-services); do firewall-cmd --permanent --remove-service=$s; done"]
+  - [firewall-cmd, --permanent, --add-service=http]
+%{ if enable_bastion ~}
+  - [firewall-cmd, --permanent, "--add-rich-rule=rule family=ipv4 source address=${subnet_cidr} service name=ssh accept"]
+%{ else ~}
+  - [bash, -c, "systemctl disable --now sshd || true"]
+%{ endif ~}
+  - [firewall-cmd, --reload]
+  - [systemctl, enable, --now, nginx]
+  - [systemctl, daemon-reload]
+  - [systemctl, enable, --now, don-antonio-deploy.timer]
+%{ if has_files_volume ~}
+  # Volumen de archivos (tickets/fotos): /srv/files/data lo escribe el backend
+  - [/usr/local/sbin/don-antonio-mount-volume, /dev/oracleoci/oraclevdb, /srv/files]
+  - [bash, -c, "mkdir -p /srv/files/data && chmod 0770 /srv/files/data"]
+  - [bash, -c, "gpg --with-colons --import-options show-only --import /etc/don-antonio/backup-public.asc | awk -F: '/^fpr/{print $10; exit}' > /etc/don-antonio/backup-recipient; gpg --batch --import /etc/don-antonio/backup-public.asc || true"]
+  - [systemctl, enable, --now, don-antonio-files-ship.timer]
+  - [systemctl, enable, --now, don-antonio-metrics.timer]
+%{ endif ~}

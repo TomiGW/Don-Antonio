@@ -1,0 +1,28 @@
+# Copiar a terraform.tfvars (ignorado por git) y completar.
+region           = "sa-santiago-1"
+tenancy_ocid     = "ocid1.tenancy.oc1..xxxxxxxx"
+compartment_ocid = "ocid1.compartment.oc1..xxxxxxxx"
+
+ssh_public_key = "ssh-ed25519 AAAA... usuario@equipo"
+
+# Tu IP pública (https://ifconfig.me) para poder abrir sesiones de Bastion
+bastion_allowed_cidrs = ["203.0.113.10/32"]
+
+# Si A1 falla con "Out of host capacity", probar otro AD:
+# availability_domain_index = 1
+# o el shape x86 de respaldo:
+# shape = "VM.Standard.E2.1.Micro"
+
+# --- Fase 2: base de datos, backups y guardarrailes ---
+alert_email = "alertas@ejemplo.com"
+
+# Clave PUBLICA GPG del dueño (gpg --armor --export <id>). La privada se guarda offline.
+backup_gpg_public_key = <<-EOT
+-----BEGIN PGP PUBLIC KEY BLOCK-----
+...
+-----END PGP PUBLIC KEY BLOCK-----
+EOT
+
+# db_data_volume_size_in_gbs = 30   # 47 + 47 (boot) + 30 + 70 = 194 GB <= 200 GB gratis
+# files_volume_size_in_gbs   = 70
+# enable_quotas              = true

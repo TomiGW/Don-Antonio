@@ -1,0 +1,6 @@
+# Copiar a backend.hcl con la salida `backend_config` de infra/bootstrap.
+bucket    = "don-antonio-tfstate"
+namespace = "tu_namespace_de_object_storage"
+key       = "prod/terraform.tfstate"
+region    = "sa-santiago-1"
+# config_file_profile = "DEFAULT"
