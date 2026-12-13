@@ -3,7 +3,7 @@ import { AppError, badRequest, notFound, unprocessable } from '../../errors.js'
 import { normalizeKey } from '../../domain/normalize.js'
 import { invalidMsg, missingMsg } from '../../domain/validation.js'
 import { MAX_WEIGHT_G, MIN_WEIGHT_G, calcLabelPrice, centsToNumber } from '../../domain/labelPrice.js'
-import { buildLabelTspl } from '../../printing/tspl.js'
+import { buildLabelTspl, renderLabelSvg } from '../../printing/tspl.js'
 import { PrinterError, type Printer } from '../../printing/printer.js'
 import { audit } from '../common/audit.js'
 import type { ProductRow } from '../products/repo.js'
@@ -39,13 +39,22 @@ function resolveLabel(p: ProductRow, req: LabelRequest) {
   return { pesable, pesoG, price }
 }
 
-export async function previewLabel(db: Db, req: LabelRequest) {
+/** `peso_g` es opcional en la vista previa de pesables: sin peso se devuelve solo el producto (sin precio ni SVG). */
+export async function previewLabel(db: Db, req: LabelRequest, now: Date = new Date()) {
   const p = await findProduct(db, req)
+  if (p.kind === 'pesable' && req.peso_g === undefined) {
+    return { codigo: p.code, nombre: p.name, tipo: p.kind, peso_g: null, precio: null, precio_kg: null, svg: null }
+  }
   const { pesoG, price } = resolveLabel(p, req)
+  // El SVG se arma al vuelo y se devuelve en la respuesta: no se escribe en disco ni en la base.
+  const svg = renderLabelSvg({
+    nombre: p.name, marca: p.brand, codigo: p.code, pesoG, totalCents: price.totalCents, kgCents: price.kgCents, fecha: now,
+  })
   return {
     codigo: p.code, nombre: p.name, tipo: p.kind, peso_g: pesoG ?? null,
     precio: centsToNumber(price.totalCents),
     precio_kg: price.kgCents === null ? null : centsToNumber(price.kgCents),
+    svg,
   }
 }
 
@@ -56,7 +65,7 @@ export async function printLabel(
   const p = await findProduct(db, req)
   const { pesoG, price } = resolveLabel(p, req)
   const data = buildLabelTspl({
-    nombre: p.name, codigo: p.code, pesoG, totalCents: price.totalCents, kgCents: price.kgCents, fecha: now,
+    nombre: p.name, marca: p.brand, codigo: p.code, pesoG, totalCents: price.totalCents, kgCents: price.kgCents, fecha: now,
   })
   try {
     await printer.print(data)

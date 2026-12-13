@@ -2,6 +2,7 @@
 
 export interface LabelData {
   nombre: string
+  marca: string
   codigo: string
   pesoG?: number | null
   totalCents: number
@@ -64,10 +65,60 @@ export function wrapName(name: string, cols = NAME_COLS): string[] {
   return [lines[0]!, second]
 }
 
-export function buildLabelTspl(d: LabelData): Buffer {
-  const text = (x: number, y: number, font: string, content: string, mul = 1) =>
-    `TEXT ${x},${y},"${font}",0,${mul},${mul},"${sanitize(content)}"`
+/** Medidas de la etiqueta en puntos (203 dpi ≈ 8 puntos/mm). */
+export const LABEL_W = 432
+export const LABEL_H = 344
 
+/** Fuentes internas de la impresora: ancho y alto de cada carácter en puntos. */
+export const FONT_DOTS = {
+  '2': { w: 12, h: 20 },
+  '3': { w: 16, h: 24 },
+  '5': { w: 32, h: 48 },
+} as const
+
+export interface LabelElement { x: number; y: number; font: keyof typeof FONT_DOTS; text: string }
+
+const MARGIN_MIN = 16 // margen mínimo arriba y abajo (2 mm)
+const MAX_EXTRA_GAP = 16 // lo máximo que se agranda cada separación al repartir el espacio libre
+
+/** Recorta con "..." para que entre en `cols` caracteres. */
+const fit = (s: string, cols: number) => (s.length > cols ? s.slice(0, cols - 3).trimEnd() + '...' : s)
+
+/**
+ * Layout único de la etiqueta: lo usan tanto la impresión (TSPL) como la vista previa (SVG).
+ * El alto sobrante se reparte entre las separaciones y el resto se divide arriba/abajo, de modo que el
+ * contenido queda aprovechando el alto y centrado verticalmente.
+ */
+export function layoutLabel(d: LabelData): LabelElement[] {
+  // [fuente, texto, separación base con el elemento siguiente]
+  const rows: { font: LabelElement['font']; text: string; gap: number }[] = []
+  const add = (font: LabelElement['font'], text: string, gap: number) => rows.push({ font, text: sanitize(text), gap })
+
+  const nameLines = wrapName(sanitize(d.nombre))
+  nameLines.forEach((l, i) => add('3', l, i < nameLines.length - 1 ? 6 : 4))
+  if (d.marca.trim()) add('3', fit(sanitize(d.marca), NAME_COLS), 14)
+  else rows[rows.length - 1]!.gap = 14
+  if (d.pesoG) add('3', `Peso: ${formatWeight(d.pesoG)}`, 6)
+  add('5', formatMoney(d.totalCents), 8)
+  if (d.kgCents != null) add('3', `Precio x kg: ${formatMoney(d.kgCents)}`, 12)
+  add('2', formatDateTime(d.fecha), 6)
+  add('3', `Cod: ${d.codigo}`, 0)
+
+  const content = rows.reduce((s, r) => s + FONT_DOTS[r.font].h + r.gap, 0) // el último gap es 0
+  const free = Math.max(0, LABEL_H - content)
+  const gaps = rows.length - 1
+  const stretch = Math.min(MAX_EXTRA_GAP, gaps > 0 ? Math.floor(Math.max(0, free - 2 * MARGIN_MIN) / gaps) : 0)
+  const top = Math.floor((free - stretch * gaps) / 2)
+
+  let y = top
+  return rows.map((r, i) => {
+    const el: LabelElement = { x: LEFT, y, font: r.font, text: r.text }
+    y += FONT_DOTS[r.font].h + r.gap + (i < gaps ? stretch : 0)
+    return el
+  })
+}
+
+export function buildLabelTspl(d: LabelData): Buffer {
   const cmds: string[] = [
     'SIZE 54 mm,43 mm',
     'GAP 5 mm,0 mm',
@@ -76,17 +127,25 @@ export function buildLabelTspl(d: LabelData): Buffer {
     'DIRECTION 1',
     'CODEPAGE 1252',
     'CLS',
+    ...layoutLabel(d).map((e) => `TEXT ${e.x},${e.y},"${e.font}",0,1,1,"${e.text}"`),
+    'PRINT 1,1',
   ]
-  const nameLines = wrapName(sanitize(d.nombre))
-  nameLines.forEach((l, i) => cmds.push(text(LEFT, 12 + i * 30, '3', l)))
-
-  let y = 80
-  if (d.pesoG) { cmds.push(text(LEFT, y, '3', `Peso: ${formatWeight(d.pesoG)}`)); y += 34 }
-  cmds.push(text(LEFT, y, '5', formatMoney(d.totalCents))); y += 62
-  if (d.kgCents != null) { cmds.push(text(LEFT, y, '3', `Precio x kg: ${formatMoney(d.kgCents)}`)); y += 34 }
-  cmds.push(text(LEFT, y, '2', formatDateTime(d.fecha))); y += 30
-  cmds.push(text(LEFT, y, '3', `Cod: ${d.codigo}`))
-  cmds.push('PRINT 1,1')
-
   return Buffer.from(cmds.join('\r\n') + '\r\n', 'latin1')
+}
+
+const xmlEscape = (s: string) =>
+  s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!)
+
+/**
+ * Vista previa aproximada de la etiqueta como SVG (se genera al vuelo, no se guarda).
+ * Cada texto se ajusta al ancho que ocuparía con la fuente interna de la impresora.
+ */
+export function renderLabelSvg(d: LabelData): string {
+  const body = layoutLabel(d).map((e) => {
+    const f = FONT_DOTS[e.font]
+    return `<text x="${e.x}" y="${e.y + Math.round(f.h * 0.8)}" font-size="${Math.round(f.h * 0.95)}" textLength="${e.text.length * f.w}" lengthAdjust="spacingAndGlyphs">${xmlEscape(e.text)}</text>`
+  }).join('')
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${LABEL_W} ${LABEL_H}" width="${LABEL_W}" height="${LABEL_H}">`
+    + `<rect width="${LABEL_W}" height="${LABEL_H}" fill="#fff"/>`
+    + `<g font-family="Consolas, 'Courier New', monospace" fill="#000">${body}</g></svg>`
 }

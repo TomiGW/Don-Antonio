@@ -35,3 +35,11 @@ El driver `windows` envía los bytes en modo RAW al spooler (`winspool.drv` vía
 ## Pendiente
 - Ajustar posiciones/tamaños de fuente al probar con la impresora real (constantes en `backend/src/printing/tspl.ts`).
 - Ventas y facturas (también se imprimirán por esta impresora; `Printer` está pensado para reutilizarse).
+
+## Vista previa
+El pop up muestra la etiqueta apenas se elige un producto (unitario) o se indica un peso válido (pesable). `POST /labels/preview` devuelve además `svg`:
+un SVG de 54 × 43 mm armado al vuelo con **el mismo layout** que la impresión (`layoutLabel` en `backend/src/printing/tspl.ts`; el TSPL y el SVG salen de la misma lista de elementos, así que no se desfasan).
+- **No se guarda nada**: el SVG viaja en la respuesta, el frontend lo muestra en un `<img>` con data URI en memoria (no ejecuta scripts) y no se escribe en disco ni en la base. Tampoco se audita ni se imprime.
+- Es **aproximada**: cada texto se ajusta al ancho de la fuente interna de la impresora, pero el trazo real lo hace la impresora. Conviene comparar una etiqueta impresa contra la pantalla al calibrar.
+- Pesable sin peso → `svg: null` (el pop up pide el peso).
+- El texto del SVG se escapa como XML (un nombre con `<script>` no inyecta nada).

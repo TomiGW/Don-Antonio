@@ -206,3 +206,8 @@ a { color: inherit; }
   .fila { grid-template-columns: 1fr; }
   .resumen { grid-template-columns: repeat(2, 1fr); }
 }
+
+/* Vista previa de la etiqueta (54 x 43 mm) */
+.etiqueta-preview { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.etiqueta-preview img { border: 1px solid var(--linea); border-radius: 6px; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .12); }
+.etiqueta-preview .apagado { color: var(--apagado); margin: 0; }

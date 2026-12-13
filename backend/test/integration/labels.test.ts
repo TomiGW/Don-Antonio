@@ -83,6 +83,26 @@ describe('etiquetas', () => {
     expect(printer.jobs).toHaveLength(0)
   })
 
+  it('preview devuelve el SVG de la etiqueta (unitario y pesable) sin persistir nada', async () => {
+    const u = (await post('/preview', { codigo: unitario })).json()
+    expect(u.svg).toContain('<svg')
+    expect(u.svg).toContain('Cod: ' + unitario)
+    expect(u.svg).toContain('$ 1.500,00')
+    const w = (await post('/preview', { codigo: pesable, peso_g: 350 })).json()
+    expect(w.svg).toContain('Peso: 350 g')
+    expect(w.svg).toContain('Precio x kg')
+    // no se guarda nada: ni impresión ni auditoría ni tablas nuevas
+    expect(printer.jobs).toHaveLength(0)
+    expect((await db.query("SELECT 1 FROM audit_log WHERE action LIKE 'label.%'")).rows).toHaveLength(0)
+  })
+
+  it('preview de un pesable sin peso devuelve el producto sin precio ni SVG (todavía no se puede calcular)', async () => {
+    const res = await post('/preview', { codigo: pesable })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toMatchObject({ codigo: pesable, tipo: 'pesable', peso_g: null, precio: null, svg: null })
+    expect((await post('/preview', { codigo: pesable, peso_g: 50 })).statusCode).toBe(400)
+  })
+
   it('falla de impresora → 502 sin filtrar detalles y sin auditar', async () => {
     printer.fail = true
     const res = await post('', { codigo: unitario })

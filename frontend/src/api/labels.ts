@@ -8,8 +8,11 @@ export interface LabelPreview {
   nombre: string
   tipo: Tipo
   peso_g: number | null
-  precio: number
+  /** null en un pesable al que todavía no se le indicó el peso. */
+  precio: number | null
   precio_kg: number | null
+  /** Vista previa (SVG) generada al vuelo por el backend; no se guarda en ningún lado. */
+  svg: string | null
 }
 
 export interface LabelResult {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { buildLabelTspl, formatDateTime, formatMoney, sanitize, wrapName } from '../../src/printing/tspl.js'
+import { buildLabelTspl, formatDateTime, formatMoney, FONT_DOTS, layoutLabel, renderLabelSvg, sanitize, wrapName } from '../../src/printing/tspl.js'
 
-const base = { nombre: 'Jamón cocido', codigo: 'P-000007', totalCents: 123450, fecha: new Date('2026-12-13T15:05:00Z') }
+const base = { nombre: 'Jamón cocido', marca: 'Paladini', codigo: 'P-000007', totalCents: 123450, fecha: new Date('2026-12-13T15:05:00Z') }
 const txt = (b: Buffer) => b.toString('latin1')
 
 describe('tspl', () => {
@@ -27,6 +27,7 @@ describe('tspl', () => {
     expect(t).toContain('$ 1.234,50')
     expect(t).toContain('Precio x kg: $ 7.600,00')
     expect(t).toContain('13/12/2026 12:05') // 15:05Z = 12:05 en Buenos Aires
+    expect(t).toContain('"Paladini"')
     expect(t).toContain('Cod: P-000007')
   })
 
@@ -51,5 +52,76 @@ describe('tspl', () => {
     expect(w).toHaveLength(2)
     expect(w[1]!.endsWith('...')).toBe(true)
     expect(w.every((l) => l.length <= 25)).toBe(true)
+  })
+
+  describe('vista previa SVG', () => {
+    const data = { ...base, pesoG: 350, kgCents: 760000 }
+
+    it('usa el mismo layout que la impresión: un <text> por cada TEXT del TSPL, con el mismo texto', () => {
+      const svg = renderLabelSvg(data)
+      const els = layoutLabel(data)
+      expect(svg.match(/<text /g)).toHaveLength(els.length)
+      const tspl = txt(buildLabelTspl(data)).split('\r\n').filter((l) => l.startsWith('TEXT '))
+      expect(tspl).toHaveLength(els.length)
+      for (const e of els) {
+        expect(tspl).toContain(`TEXT ${e.x},${e.y},"${e.font}",0,1,1,"${e.text}"`)
+        expect(svg).toContain(`>${e.text.replace(/&/g, '&amp;')}</text>`)
+      }
+    })
+
+    it('es un SVG de 54 × 43 mm (432 × 344 puntos) con todos los datos', () => {
+      const svg = renderLabelSvg(data)
+      expect(svg.startsWith('<svg ')).toBe(true)
+      expect(svg).toContain('viewBox="0 0 432 344"')
+      for (const s of ['Paladini', 'Peso: 350 g', '$ 1.234,50', 'Precio x kg: $ 7.600,00', '13/12/2026 12:05', 'Cod: P-000007']) {
+        expect(svg).toContain(s)
+      }
+    })
+
+    it('escapa XML: un nombre malicioso no puede inyectar etiquetas', () => {
+      const svg = renderLabelSvg({ ...base, nombre: '<script>alert(1)</script> & <b>x</b>', marca: '</text><circle/>' })
+      expect(svg).not.toContain('<script')
+      expect(svg).not.toContain('<circle')
+      expect(svg).not.toContain('<b>')
+      expect(svg).toContain('&lt;script&gt;')
+      expect(svg).toContain('&amp;')
+    })
+
+    const bounds = (els: ReturnType<typeof layoutLabel>) => ({
+      top: Math.min(...els.map((e) => e.y)),
+      bottom: Math.max(...els.map((e) => e.y + FONT_DOTS[e.font].h)),
+    })
+
+    it('todo el contenido entra en la etiqueta, con margen arriba y abajo', () => {
+      const largo = 'Queso de campo artesanal madurado con hierbas finas serranas'
+      for (const d of [data, base, { ...data, nombre: largo, marca: largo }, { ...base, marca: '' }]) {
+        const { top, bottom } = bounds(layoutLabel(d))
+        expect(top).toBeGreaterThanOrEqual(8)
+        expect(bottom).toBeLessThanOrEqual(344 - 8)
+      }
+    })
+
+    it('aprovecha el alto y queda centrado verticalmente', () => {
+      for (const d of [data, base]) {
+        const { top, bottom } = bounds(layoutLabel(d))
+        expect(Math.abs(top - (344 - bottom))).toBeLessThanOrEqual(2) // márgenes arriba y abajo iguales
+        expect(bottom - top).toBeGreaterThan(344 * (d === data ? 0.75 : 0.65)) // ocupa la mayor parte del alto (el unitario tiene menos líneas)
+      }
+    })
+
+    it('la marca usa la fuente 3 (más grande que antes) y va entre el nombre y el peso', () => {
+      const els = layoutLabel(data)
+      const i = els.findIndex((e) => e.text === 'Paladini')
+      expect(els[i]!.font).toBe('3')
+      expect(els[i - 1]!.text).toBe('Jamón cocido')
+      expect(els[i + 1]!.text).toBe('Peso: 350 g')
+      expect(els.find((e) => e.text.startsWith('$'))!.font).toBe('5') // el precio no cambia de tamaño
+    })
+
+    it('una marca larga se recorta para no salirse de la etiqueta', () => {
+      const m = layoutLabel({ ...data, marca: 'M'.repeat(60) }).find((e) => e.text.startsWith('MMM'))!
+      expect(m.text.length).toBeLessThanOrEqual(25)
+      expect(m.text.endsWith('...')).toBe(true)
+    })
   })
 })

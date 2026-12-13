@@ -29,7 +29,10 @@ export default function LabelModal({ onClose }: { onClose: () => void }) {
   const pesoNum = parsePeso(peso)
   const pesoValido = pesoNum !== null && pesoNum >= PESO_MIN_G && pesoNum <= PESO_MAX_G
   // Solo se muestra el calculo si corresponde al producto y peso actuales.
-  const vista = pesable && pesoValido && preview?.codigo === producto?.codigo && preview?.peso_g === pesoNum ? preview : null
+  const listo = !!producto && (pesable ? pesoValido : true)
+  const vista = listo && preview?.codigo === producto.codigo && preview?.peso_g === (pesable ? pesoNum : null) ? preview : null
+  // La imagen vive solo en memoria (data URI dentro de un <img>: no ejecuta scripts ni se guarda).
+  const svgSrc = vista?.svg ? `data:image/svg+xml;charset=utf-8,${encodeURIComponent(vista.svg)}` : null
 
   function limpiarError(k: string) {
     setErrores((prev) => { if (!prev[k]) return prev; const { [k]: _, ...rest } = prev; return rest })
@@ -70,12 +73,12 @@ export default function LabelModal({ onClose }: { onClose: () => void }) {
     return () => clearTimeout(t)
   }, [codigo, producto])
 
-  // Valor calculado por el backend para pesables.
+  // Valor y vista previa calculados por el backend: al elegir un unitario, o al indicar un peso valido en un pesable.
   useEffect(() => {
-    if (!producto || producto.tipo !== 'pesable' || !pesoValido) return // el render ignora previews viejos
+    if (!producto || (producto.tipo === 'pesable' && !pesoValido)) return // el render ignora previews viejos
     const mi = ++seqPreview.current
     const t = setTimeout(() => {
-      previewLabel({ codigo: producto.codigo, peso_g: pesoNum! })
+      previewLabel({ codigo: producto.codigo, ...(producto.tipo === 'pesable' ? { peso_g: pesoNum! } : {}) })
         .then((r) => { if (mi === seqPreview.current) setPreview(r) })
         .catch((e) => { if (mi === seqPreview.current) { setPreview(null); manejarError(e) } })
     }, 250)
@@ -184,7 +187,7 @@ export default function LabelModal({ onClose }: { onClose: () => void }) {
             <div className="fila">
               <label className="campo">
                 Valor de venta
-                <input value={vista ? money(vista.precio) : ''} readOnly tabIndex={-1} />
+                <input value={vista?.precio != null ? money(vista.precio) : ''} readOnly tabIndex={-1} />
               </label>
               <label className="campo">
                 Precio por kg
@@ -192,6 +195,15 @@ export default function LabelModal({ onClose }: { onClose: () => void }) {
               </label>
             </div>
           </>
+        )}
+
+        {producto && (
+          <div className="etiqueta-preview" aria-label="Vista previa de la etiqueta">
+            {svgSrc
+              ? <img src={svgSrc} alt={`Vista previa de la etiqueta de ${producto.nombre}`} width={324} height={258} />
+              : <p className="apagado">Ingresá el peso para ver la vista previa de la etiqueta.</p>}
+            <small className="apagado">Vista previa aproximada: la impresora usa sus propias fuentes.</small>
+          </div>
         )}
 
         {errorGeneral && <div className="error" role="alert">{errorGeneral}</div>}
