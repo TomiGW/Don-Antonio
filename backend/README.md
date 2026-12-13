@@ -50,7 +50,9 @@ precio_costo, cantidad (entero ≥ 0), distribuidor?, es_oferta?`. Errores: `{er
 `Falta cargar el siguiente dato: 'x'.` / `El valor cargado en 'x' es incorrecto.`
 
 ### Carga masiva
-Columnas obligatorias: `nombre, marca, tipo, precio, precio_100g, precio_250g, precio_costo, cantidad` (opcionales `codigo, distribuidor, es_oferta`).
+Columnas obligatorias: `nombre, marca, tipo, precio, precio_100g, precio_250g, costo, cantidad` (opcionales `codigo, distribuidor, es_oferta`). `costo` se guarda como `precio_costo` (también se acepta ese encabezado).
+- **Tipo y precios:** `tipo` es `Pesable` o `Unitario` (lista desplegable en la plantilla). Si el producto es pesable se **ignora** `precio` y se usan `precio_100g`/`precio_250g`; si es unitario se **ignoran** `precio_100g`/`precio_250g` y se usa `precio`. Los valores sobrantes no generan error.
+- Las filas precargadas de la plantilla (solo `tipo` elegido y `es_oferta` en FALSE) no cuentan como datos.
 - **`codigo` es opcional.** Sin código: si nombre+marca (no oferta) ya existen, se modifica ese producto y el warning `MATCHED_BY_NAME` informa su código; si no existen, se crea uno nuevo con código generado. Con código: si existe, warning `EXISTING_CODE` indicando qué producto se modificará; si no existe, se crea con ese código.
 - **Warning** (se puede continuar): lo anterior, o código de un producto eliminado (se reactiva). En ambos casos se actualizan los datos y se suma la cantidad.
 - **Error** (bloquea; no se crea lote): valores mal cargados (con fila, código y campo), códigos repetidos en el archivo, mismo nombre+marca repetido (salvo ofertas) o que ya pertenece a otro producto.

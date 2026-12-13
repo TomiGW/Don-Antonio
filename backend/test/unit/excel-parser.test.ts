@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import ExcelJS from 'exceljs'
+import { buildTemplate } from '../../src/excel/template.js'
 import { parseProductsFile, ExcelError } from '../../src/excel/parse.js'
 import { buildXlsx, HEADERS, pesoRow, sheet, unitRow, type Cell } from '../helpers/xlsx.js'
 
@@ -31,6 +33,45 @@ describe('parseProductsFile', () => {
     const { rows } = await parse(sheet(unitRow('A1', { precio: { formula: 'SUM(1,2)', result: 3 }, nombre: { formula: 'HYPERLINK("http://x","y")', result: 'y' } })))
     expect(rows[0]!.raw.precio).toBe(3)
     expect(rows[0]!.raw.nombre).toBe('y')
+  })
+
+  it('acepta el encabezado "costo" de la planilla (alias de precio_costo)', async () => {
+    const hdr = HEADERS.map((h) => (h === 'precio_costo' ? 'costo' : h))
+    const { rows } = await parse([hdr, unitRow('A1')])
+    expect(rows[0]!.raw.precio_costo).toBe(600)
+    const err = await fail(parse([hdr.filter((h) => h !== 'costo'), unitRow('A1').slice(0, 7)]))
+    expect(err.code).toBe('MISSING_COLUMN')
+    expect(err.message).toContain('costo')
+    expect(err.message).not.toContain('precio_costo')
+  })
+
+  it('pesable: ignora "precio" si vino cargado; unitario: ignora precio_100g y precio_250g', async () => {
+    const { rows } = await parse(sheet(
+      pesoRow('P1', { precio: 999 }),
+      unitRow('U1', { precio_100g: 10, precio_250g: 20 }),
+      unitRow('U2', { tipo: 'Unitario', precio_100g: 'abc' }),
+    ))
+    expect(rows[0]!.raw).toMatchObject({ tipo: 'pesable', precio: null, precio_100g: 800, precio_250g: 1900 })
+    expect(rows[1]!.raw).toMatchObject({ tipo: 'unitario', precio: 1000, precio_100g: null, precio_250g: null })
+    expect(rows[2]!.raw).toMatchObject({ precio: 1000, precio_100g: null })
+  })
+
+  it('la plantilla descargada tal cual no aporta filas (las precargadas con tipo/es_oferta FALSE no cuentan)', async () => {
+    const err = await fail(parseProductsFile(await buildTemplate(), { maxRows: 5000 }))
+    expect(err.code).toBe('EMPTY_FILE')
+  })
+
+  it('en la plantilla, una fila con datos se lee aunque comparta fila precargada', async () => {
+    const wb = new ExcelJS.Workbook()
+    await wb.xlsx.load((await buildTemplate()) as any)
+    const ws = wb.getWorksheet('Productos')!
+    ws.getCell('B2').value = 'Jamón'; ws.getCell('C2').value = 'X'; ws.getCell('F2').value = 800
+    ws.getCell('G2').value = 1900; ws.getCell('H2').value = 500; ws.getCell('I2').value = 3
+    ws.getCell('E2').value = 1234 // pesable con precio → se ignora
+    const { rows } = await parseProductsFile(Buffer.from(await wb.xlsx.writeBuffer()), { maxRows: 5000 })
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.row).toBe(2)
+    expect(rows[0]!.raw).toMatchObject({ nombre: 'Jamón', tipo: 'Pesable', precio: null, precio_100g: 800, precio_costo: 500, es_oferta: false })
   })
 
   it('la columna codigo es opcional', async () => {

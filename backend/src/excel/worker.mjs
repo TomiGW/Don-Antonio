@@ -17,6 +17,9 @@ function plain(v) {
   return v
 }
 
+const isBlank = (v) => v === null || (typeof v === 'string' && v.trim() === '')
+const isFalse = (v) => v === false || v === 0 || (typeof v === 'string' && ['no', 'false', '0'].includes(v.trim().toLowerCase()))
+
 try {
   const { buffer, maxRows } = workerData
   const wb = new ExcelJS.Workbook()
@@ -28,10 +31,15 @@ try {
   if (ws) {
     const first = ws.getRow(1)
     for (let c = 1; c <= first.cellCount; c++) headers.push(plain(first.getCell(c).value))
+    const prefilled = headers.map((h) => {
+      const k = typeof h === 'string' ? h.trim().toLowerCase().replace(/[\s-]+/g, '_') : ''
+      return k === 'tipo' || k === 'es_oferta' ? k : null
+    })
     ws.eachRow({ includeEmpty: false }, (row, n) => {
       if (n === 1 || overflow) return
       const values = headers.map((_, i) => plain(row.getCell(i + 1).value))
-      if (values.every((v) => v === null || (typeof v === 'string' && v.trim() === ''))) return
+      // Fila vacía: la planilla trae filas precargadas con `tipo` elegido y `es_oferta` en FALSE; eso no cuenta como dato.
+      if (values.every((v, i) => isBlank(v) || (prefilled[i] === 'tipo') || (prefilled[i] === 'es_oferta' && isFalse(v)))) return
       if (rows.length >= maxRows) { overflow = true; return }
       rows.push({ row: n, values })
     })

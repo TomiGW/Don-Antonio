@@ -7,11 +7,11 @@
  */
 export const FEATURES = {
   /** Panel principal (Dashboard). */
-  dashboard: false,
+  dashboard: true,
   /** Panel de Ventas. */
-  ventas: false,
+  ventas: true,
   /** Barra buscador global de la parte superior (sin implementacion aun). */
-  busquedaGlobal: false,
+  busquedaGlobal: true,
   /** Panel de Productos + boton "+" (carga, edicion, etiquetas). */
   productos: true,
 } as const
