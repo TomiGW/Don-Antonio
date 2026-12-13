@@ -1,4 +1,7 @@
-/** Abstracción mínima de DB: permite usar `pg` (prod/Postgres real) o PGlite (tests sin Docker). */
+/**
+ * Abstracción mínima de base de datos: permite usar `pg` (Postgres real) o PGlite (tests sin Docker).
+ * `Queryable` = algo que ejecuta SQL (la base o una transacción); `Db` agrega transacciones y cierre.
+ */
 export interface QueryResult<T = any> { rows: T[]; rowCount: number }
 
 export interface Queryable {

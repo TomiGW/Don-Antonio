@@ -9,6 +9,7 @@ const LAST_ROW = 1000
 /** Filas de ejemplo precargadas: tipo elegido y es_oferta en FALSE. */
 const PREFILLED: ('Pesable' | 'Unitario')[] = ['Pesable', 'Pesable', 'Unitario', 'Unitario']
 
+/** Genera la plantilla Excel para la carga masiva (encabezados, listas desplegables, formatos y filas de ejemplo). */
 export async function buildTemplate(): Promise<Buffer> {
   const wb = new ExcelJS.Workbook()
   const ws = wb.addWorksheet('Productos', { views: [{ state: 'frozen', ySplit: 1 }] })

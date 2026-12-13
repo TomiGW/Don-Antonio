@@ -1,4 +1,4 @@
-/** Clave de comparación: sin mayúsculas, sin tildes (la ñ se conserva) y con espacios colapsados. */
+/** Clave de comparación (la misma que guarda la base en `name_key`/`brand_key`): sin mayúsculas, sin tildes (la ñ se conserva) y con espacios colapsados. */
 export function normalizeKey(s: string): string {
   return s
     .normalize('NFD')

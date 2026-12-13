@@ -5,10 +5,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Config } from '../config.js'
 
+/** Destino de los comandos TSPL. Implementaciones: spooler de Windows (USB), TCP (red) o ninguna (desarrollo). */
 export interface Printer {
   print(data: Buffer): Promise<void>
 }
 
+/** Falla al enviar a la impresora (apagada, desconectada, sin permisos...). */
 export class PrinterError extends Error {}
 
 /** No imprime: para desarrollo sin impresora. */
@@ -101,6 +103,7 @@ export class WindowsSpoolerPrinter implements Printer {
   }
 }
 
+/** Elige la implementación según `PRINTER_DRIVER`. */
 export function createPrinter(c: Config): Printer {
   switch (c.printerDriver) {
     case 'windows': return new WindowsSpoolerPrinter(c.printerName, c.printerTimeoutMs)

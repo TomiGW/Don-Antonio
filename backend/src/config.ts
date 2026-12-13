@@ -1,3 +1,4 @@
+/** Configuración del backend, leída de variables de entorno (ver `.env.example`). Falla al iniciar si algo es inválido. */
 export interface Config {
   nodeEnv: 'development' | 'test' | 'production'
   port: number
@@ -23,6 +24,7 @@ export interface Config {
   frontendDist?: string
 }
 
+/** Entero positivo de una variable de entorno (o su valor por defecto). */
 function int(name: string, def: number, env: NodeJS.ProcessEnv): number {
   const raw = env[name]
   if (raw === undefined || raw === '') return def
@@ -31,6 +33,7 @@ function int(name: string, def: number, env: NodeJS.ProcessEnv): number {
   return n
 }
 
+/** Lee y valida las variables de entorno; devuelve la configuración con sus valores por defecto. */
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const nodeEnv = (env.NODE_ENV ?? 'development') as Config['nodeEnv']
   const jwtSecret = env.JWT_SECRET ?? ''

@@ -53,6 +53,10 @@ function runWorker(buffer: Buffer, maxRows: number): Promise<WorkerResult> {
   })
 }
 
+/**
+ * Lee la planilla de productos: inspecciona el ZIP, parsea en un worker con memoria acotada, valida el
+ * encabezado (columnas obligatorias) y devuelve cada fila con sus valores crudos (la validación fina la hace `domain/validation.ts`).
+ */
 export async function parseProductsFile(buffer: Buffer, opts: { maxRows: number }): Promise<{ rows: ParsedRow[] }> {
   inspectXlsxZip(buffer)
   const res = await runWorker(buffer, opts.maxRows)

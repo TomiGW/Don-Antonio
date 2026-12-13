@@ -1,3 +1,4 @@
+/** Punto de entrada: carga la configuración, conecta a PostgreSQL, aplica las migraciones y levanta la API. */
 import { buildApp } from './app.js'
 import { loadConfig } from './config.js'
 import { createPgDb } from './db/pg.js'

@@ -1,3 +1,4 @@
+/** Utilidad de línea de comandos: genera el hash argon2id de la clave del admin (para `ADMIN_PASSWORD_HASH`). */
 import argon2 from 'argon2'
 
 const pw = process.argv[2] ?? process.env.ADMIN_PASSWORD_PLAIN

@@ -3,6 +3,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify'
 import type { Config } from '../../config.js'
 import { AppError, unauthorized } from '../../errors.js'
 
+/** "15m" → 900. Acepta s, m, h, d. */
 export function ttlSeconds(ttl: string): number {
   const m = /^(\d+)([smhd])$/.exec(ttl)
   if (!m) throw new Error(`TTL inválido: ${ttl}`)
@@ -12,6 +13,10 @@ export function ttlSeconds(ttl: string): number {
 const COOKIE = 'refresh_token'
 const COOKIE_PATH = '/api/v1/auth'
 
+/**
+ * Rutas de sesión (`/api/v1/auth`): `login` entrega un access token (JSON, corto) y un refresh token (cookie httpOnly);
+ * `refresh` renueva ambos; `logout` borra la cookie; `me` devuelve el usuario.
+ */
 export async function authRoutes(app: FastifyInstance, opts: { config: Config }) {
   const { config } = opts
   const accessSeconds = ttlSeconds(config.accessTokenTtl)

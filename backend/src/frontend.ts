@@ -8,6 +8,5 @@ export async function registerFrontend(app: FastifyInstance, dist: string): Prom
   const root = resolve(dist)
   if (!existsSync(resolve(root, 'index.html'))) throw new Error(`FRONTEND_DIST no contiene un build válido: ${root}`)
   await app.register(fastifyStatic, { root, wildcard: false })
-  // Rutas del router del front (/productos, /ventas…): el handler de 404 (errors.ts) devuelve index.html.
-  ;(app as { spaFallback?: boolean }).spaFallback = true
+  // Las rutas del router del front (/productos, /ventas…) las resuelve el handler de 404 (errors.ts), que devuelve index.html.
 }

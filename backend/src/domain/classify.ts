@@ -1,5 +1,7 @@
+/** Código de una fila del Excel y su número de fila. */
 export interface CodeRow { row: number; codigo: string }
 
+/** Resultado de clasificar las filas: repetidas en el archivo, ya existentes en el sistema, o nuevas. */
 export interface Classification {
   duplicates: { codigo: string; rows: number[] }[]
   existing: CodeRow[]
