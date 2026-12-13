@@ -11,7 +11,7 @@ const scalar = { type: ['string', 'number', 'boolean', 'null'], maxLength: 200 }
 
 /** Campos del catálogo, comunes a la carga manual y a la edición. */
 const catalogFields = {
-  nombre: scalar, marca: scalar, tipo: scalar, precio: scalar, precio_100g: scalar, precio_250g: scalar,
+  nombre: scalar, marca: scalar, descripcion: scalar, categoria: scalar, precio: scalar, precio_100g: scalar, precio_250g: scalar,
   precio_costo: scalar, es_oferta: scalar,
 }
 
@@ -54,6 +54,10 @@ export async function productRoutes(app: FastifyInstance, opts: { db: Db }) {
       body: { type: 'object', required: ['stock'], additionalProperties: false, properties: { stock: { type: 'integer', minimum: 0, maximum: MAX_STOCK } } },
     },
   }, async (req) => service.adjustStock(db, req.admin, codeParam(req), (req.body as { stock: number }).stock))
+
+  // Fiambre vendido entero: baja 1 pieza del stock.
+  app.post('/products/:codigo/reduce-stock', { schema: { params: codigoParam } },
+    async (req) => service.reduceWholeUnit(db, req.admin, codeParam(req)))
 
   app.patch('/products/:codigo', {
     schema: { params: codigoParam, body: { type: 'object', additionalProperties: false, minProperties: 1, properties: catalogFields } },

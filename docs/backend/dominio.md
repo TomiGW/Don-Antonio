@@ -5,16 +5,20 @@ Funciones **puras**: no tocan la base ni HTTP. Todo lo que es "regla del negocio
 ## `normalize.ts`
 `normalizeKey(texto)` → minúsculas, sin tildes, espacios colapsados y recortados. **La ñ se conserva** (se protege antes de quitar los diacríticos). Es la "clave de comparación" de nombres, marcas y distribuidores: la base guarda el resultado en `name_key`, `brand_key` y `distributors.name_key`. Si se cambia esta función hay que recalcular esas columnas.
 
+## `categories.ts`
+Tipos y ayudas de categorías: `Category` (`{id, nombre, pesable}`), `indexCategories` (índice por nombre normalizado), `findCategory` y `kindOf` (pesable/unitario según la categoría). La lista de categorías sale de la base (`modules/categories`); la validación recibe ese índice y no consulta nada por su cuenta.
+
 ## `validation.ts`
-`validateProductInput(raw, { requireCode? })` es **la** validación de un producto, usada por la carga manual, la edición y cada fila del Excel. Recibe datos crudos (strings, números, booleanos, `null`) y devuelve `{ ok: true, value: ProductInput }` o `{ ok: false, errors: FieldError[] }` con **todos** los errores juntos.
+`validateProductInput(raw, categorias, { requireCode? })` (`categorias` es el índice de `domain/categories.ts`) es **la** validación de un producto, usada por la carga manual, la edición y cada fila del Excel. Recibe datos crudos (strings, números, booleanos, `null`) y devuelve `{ ok: true, value: ProductInput }` o `{ ok: false, errors: FieldError[] }` con **todos** los errores juntos.
 
 Qué normaliza y exige:
 | Campo | Regla |
 |---|---|
 | `codigo` | Opcional. `^[A-Za-z0-9._-]{1,32}$`; se pasa a mayúsculas. `PRODUCT_CODE_PATTERN` / `PRODUCT_CODE_RE` se reutilizan en rutas y borrado. |
 | `nombre`, `marca` | Obligatorios; máx. 120 / 80; sin caracteres de control; no pueden empezar con `= + - @` (inyección de fórmulas en Excel). |
-| `tipo` | `pesable` o `unitario` (se acepta con mayúsculas/tildes). |
-| Precios | Unitario: `precio` obligatorio y `precio_100g/250g` prohibidos. Pesable: `precio_100g` y `precio_250g` obligatorios y `precio` prohibido. `precio_costo` siempre obligatorio. Acepta `12,5` o `12.5`, máx. 2 decimales, entre 0 y 9.999.999,99; se devuelve como texto `"12.50"`. |
+| `descripcion` | Opcional; máx. 500; mismas reglas de texto. |
+| `categoria` | Obligatoria; tiene que ser una categoría existente (se compara sin tildes/mayúsculas y se devuelve con su nombre oficial + `categoria_id`). De ella se **deriva** `tipo`: pesable si la categoría es pesable (Fiambres), unitario si no. Un campo `tipo` enviado se ignora. |
+| Precios | Categoría por unidad: `precio` obligatorio y `precio_100g/250g` prohibidos. Categoría pesable: `precio_100g` y `precio_250g` obligatorios y `precio` prohibido. `precio_costo` siempre obligatorio. Acepta `12,5` o `12.5`, máx. 2 decimales, entre 0 y 9.999.999,99; se devuelve como texto `"12.50"`. |
 | `cantidad` | Obligatoria; entero 0–1.000.000. |
 | `distribuidor` | Opcional; mismas reglas de texto (máx. 80). |
 | `es_oferta` | Opcional; acepta `true/false`, `sí/no`, `1/0`; vacío = `false`. |

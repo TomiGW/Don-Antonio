@@ -7,6 +7,10 @@ export interface Producto {
   codigo: string
   nombre: string
   marca: string
+  descripcion: string | null
+  /** null en productos viejos que todavía no tienen categoría. */
+  categoria: string | null
+  /** Derivado de la categoría: pesable si es Fiambres, unitario en las demás. */
   tipo: Tipo
   precio: number | null
   precio_100g: number | null
@@ -21,7 +25,9 @@ export interface Producto {
 export interface ProductoInput {
   nombre: string
   marca: string
-  tipo: Tipo
+  /** Nombre de una categoría existente; ella define si el producto es pesable o por unidad. */
+  categoria: string
+  descripcion?: string
   precio?: string
   precio_100g?: string
   precio_250g?: string
@@ -63,13 +69,20 @@ export const suggestProducts = (q: string) =>
 export const loadProduct = (input: ProductoInput, codigo?: string) =>
   api<LoadResult>('POST', '/products', { ...clean(input), ...(codigo ? { codigo } : {}) })
 
+/** Campos editables del catálogo; `descripcion: null` borra la descripción. */
+type ProductoEdit = Partial<Omit<ProductoInput, 'cantidad' | 'distribuidor' | 'descripcion'>> & { descripcion?: string | null }
+
 /** Edita datos del catálogo (no stock ni código). */
-export const editProduct = (codigo: string, fields: Partial<Omit<ProductoInput, 'cantidad' | 'distribuidor'>>) =>
+export const editProduct = (codigo: string, fields: ProductoEdit) =>
   api<{ codigo: string }>('PATCH', `/products/${encodeURIComponent(codigo)}`, clean(fields))
 
 /** Ajuste manual de stock: solo pesables. */
 export const adjustStock = (codigo: string, stock: number) =>
   api<{ codigo: string; stock: number }>('PATCH', `/products/${encodeURIComponent(codigo)}/stock`, { stock })
+
+/** "Reducir stock" de un fiambre: se vendió una pieza entera, baja 1 del stock. */
+export const reduceStock = (codigo: string) =>
+  api<{ codigo: string; stock: number }>('POST', `/products/${encodeURIComponent(codigo)}/reduce-stock`)
 
 /** Borrado lógico de uno o varios productos por código. */
 export const deleteProducts = (codes: string[]) =>

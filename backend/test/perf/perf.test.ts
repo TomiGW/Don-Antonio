@@ -92,7 +92,7 @@ describe(`performance (${ROWS} filas, DB: ${process.env.TEST_DATABASE_URL ? 'Pos
     const t0 = performance.now()
     for (let i = 0; i < n; i++) {
       const r = await app.inject({ method: 'POST', url: '/api/v1/products', headers: auth, payload: {
-        nombre: `Manual ${i}`, marca: 'M', tipo: 'unitario', precio: 10, precio_costo: 5, cantidad: 1 } })
+        nombre: `Manual ${i}`, marca: 'M', categoria: 'Lacteos', precio: 10, precio_costo: 5, cantidad: 1 } })
       expect(r.statusCode).toBe(200)
     }
     report['POST /products'] = `${((performance.now() - t0) / n).toFixed(1)} ms/carga`

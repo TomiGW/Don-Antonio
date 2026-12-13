@@ -1,20 +1,32 @@
 import ExcelJS from 'exceljs'
+import type { Category } from '../domain/categories.js'
 
 const GREEN = 'FF356854'
 const STRIPE = 'FFF6F8F9'
 const WHITE = 'FFFFFFFF'
-const HEADERS = ['codigo', 'nombre', 'marca', 'tipo', 'precio', 'precio_100g', 'precio_250g', 'costo', 'cantidad', 'distribuidor', 'es_oferta']
+const HEADERS = ['codigo', 'nombre', 'marca', 'categoria', 'descripcion', 'precio', 'precio_100g', 'precio_250g', 'costo', 'cantidad', 'distribuidor', 'es_oferta']
+const WIDTHS = [16, 22, 18, 18, 30, 16, 21, 21, 22, 18, 21, 19]
+/** Posición (1-based) de cada columna en la hoja (mismo orden que HEADERS). */
+const COL = {
+  codigo: 1, nombre: 2, marca: 3, categoria: 4, descripcion: 5, precio: 6, precio_100g: 7, precio_250g: 8,
+  costo: 9, cantidad: 10, distribuidor: 11, es_oferta: 12,
+} as const
 /** Filas con validación de datos (la planilla trae precargadas solo las primeras). */
 const LAST_ROW = 1000
-/** Filas de ejemplo precargadas: tipo elegido y es_oferta en FALSE. */
-const PREFILLED: ('Pesable' | 'Unitario')[] = ['Pesable', 'Pesable', 'Unitario', 'Unitario']
+/** Filas de ejemplo precargadas (con `es_oferta` en FALSE). */
+const PREFILLED_ROWS = 4
+/** Hoja oculta con las categorías: el desplegable de `categoria` lee de ahí, así acepta cualquier cantidad de categorías. */
+const LISTS_SHEET = 'Listas'
 
-/** Genera la plantilla Excel para la carga masiva (encabezados, listas desplegables, formatos y filas de ejemplo). */
-export async function buildTemplate(): Promise<Buffer> {
+/**
+ * Genera la plantilla Excel para la carga masiva (encabezados, listas desplegables, formatos y filas de ejemplo).
+ * `categories` son las categorías vigentes del sistema: las nuevas aparecen en el desplegable al descargar la planilla.
+ */
+export async function buildTemplate(categories: Category[]): Promise<Buffer> {
   const wb = new ExcelJS.Workbook()
   const ws = wb.addWorksheet('Productos', { views: [{ state: 'frozen', ySplit: 1 }] })
 
-  ws.columns = HEADERS.map((header, i) => ({ header, key: header, width: [16, 22, 18, 16, 16, 21, 21, 22, 18, 21, 19][i] }))
+  ws.columns = HEADERS.map((header, i) => ({ header, key: header, width: WIDTHS[i] }))
 
   const border: Partial<ExcelJS.Borders> = {
     left: { style: 'thin', color: { argb: GREEN } }, right: { style: 'thin', color: { argb: GREEN } },
@@ -31,61 +43,65 @@ export async function buildTemplate(): Promise<Buffer> {
     c.alignment = { horizontal: 'left', vertical: 'middle' }
   })
 
-  // Tipos de dato: texto para codigo/nombre/marca/distribuidor, número para precios y cantidad.
-  const TEXT_COLS = [1, 2, 3, 10]
+  // Tipos de dato: texto para codigo/nombre/marca/categoria/descripcion/distribuidor, número para precios y cantidad.
+  const TEXT_COLS = [COL.codigo, COL.nombre, COL.marca, COL.categoria, COL.descripcion, COL.distribuidor]
   for (let r = 2; r <= LAST_ROW; r++) {
     for (const c of TEXT_COLS) ws.getCell(r, c).numFmt = '@'
-    for (let c = 5; c <= 8; c++) ws.getCell(r, c).numFmt = '#,##0.00'
-    ws.getCell(r, 9).numFmt = '0'
+    for (let c = COL.precio; c <= COL.costo; c++) ws.getCell(r, c).numFmt = '#,##0.00'
+    ws.getCell(r, COL.cantidad).numFmt = '0'
   }
 
-  PREFILLED.forEach((tipo, i) => {
+  for (let i = 0; i < PREFILLED_ROWS; i++) {
     const r = i + 2
-    const row = ws.getRow(r)
-    row.height = 22.5
-    ws.getCell(r, 4).value = tipo
-    ws.getCell(r, 11).value = false
+    ws.getRow(r).height = 22.5
+    ws.getCell(r, COL.es_oferta).value = false
     for (let c = 1; c <= HEADERS.length; c++) {
       const cell = ws.getCell(r, c)
       cell.fill = fill(i % 2 === 0 ? WHITE : STRIPE)
       cell.border = border
-      cell.alignment = { vertical: 'middle', horizontal: c === 11 ? 'center' : undefined }
+      cell.alignment = { vertical: 'middle', horizontal: c === COL.es_oferta ? 'center' : undefined }
     }
-  })
+  }
+
+  // Lista de categorías en una hoja oculta; el desplegable apunta a ese rango (con al menos 1 fila para que la fórmula sea válida).
+  const lists = wb.addWorksheet(LISTS_SHEET, { state: 'hidden' })
+  categories.forEach((c, i) => { lists.getCell(i + 1, 1).value = c.nombre })
+  const categoryRange = `${LISTS_SHEET}!$A$1:$A$${Math.max(categories.length, 1)}`
 
   for (let r = 2; r <= LAST_ROW; r++) {
-    ws.getCell(r, 4).dataValidation = {
-      type: 'list', allowBlank: true, formulae: ['"Pesable,Unitario"'],
-      showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Tipo', error: 'Elegí "Pesable" o "Unitario".',
+    ws.getCell(r, COL.categoria).dataValidation = {
+      type: 'list', allowBlank: true, formulae: [categoryRange],
+      showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Categoría', error: 'Elegí una categoría de la lista.',
     }
-    for (let c = 5; c <= 8; c++) {
+    for (let c = COL.precio; c <= COL.costo; c++) {
       ws.getCell(r, c).dataValidation = {
         type: 'decimal', operator: 'greaterThanOrEqual', allowBlank: true, formulae: [0],
         showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Precio', error: 'Ingresá un número mayor o igual a 0.',
       }
     }
-    ws.getCell(r, 9).dataValidation = {
+    ws.getCell(r, COL.cantidad).dataValidation = {
       type: 'whole', operator: 'greaterThanOrEqual', allowBlank: true, formulae: [0],
       showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Cantidad', error: 'Ingresá un número entero mayor o igual a 0.',
     }
-    ws.getCell(r, 11).dataValidation = {
+    ws.getCell(r, COL.es_oferta).dataValidation = {
       type: 'list', allowBlank: true, formulae: ['"TRUE,FALSE"'],
       showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Es oferta', error: 'Elegí TRUE (es oferta) o FALSE (no es oferta).',
     }
   }
 
+  const weighable = categories.filter((c) => c.pesable).map((c) => c.nombre).join(', ')
   const help = wb.addWorksheet('Instrucciones')
   const lines = [
     'Completá una fila por producto en la hoja "Productos" (no borres ni renombres los encabezados).',
     'codigo: opcional (letras, números, punto, guion). Con código: si ya existe en el sistema se modifica ese producto (se actualizan sus datos y se SUMA la cantidad al stock); si no existe se crea con ese código.',
     'Sin código: si el nombre y la marca ya existen se modifica ese producto (el sistema te avisa su código); si no existen se crea uno nuevo con un código generado.',
-    'tipo: "Pesable" o "Unitario" (se elige de la lista desplegable).',
-    'precio: solo para unitarios. precio_100g y precio_250g: solo para pesables (obligatorios en ese caso).',
-    'Si se completan precios que no corresponden al tipo, se ignoran: en un pesable se descarta "precio"; en un unitario se descartan "precio_100g" y "precio_250g".',
-    'costo: obligatorio. cantidad: número entero natural (0 incluido). En pesables es la cantidad de piezas/unidades en stock.',
+    'categoria: obligatoria. Se elige de la lista desplegable (las categorías nuevas del sistema aparecen al descargar la planilla otra vez). descripcion: opcional.',
+    `La categoría define cómo se vende el producto: los de ${weighable || 'las categorías pesables'} se venden por peso (completá precio_100g y precio_250g); los de todas las demás categorías se venden por unidad (completá precio).`,
+    'Si se completan precios que no corresponden a la categoría, se ignoran: en una categoría por peso se descarta "precio"; en una categoría por unidad se descartan "precio_100g" y "precio_250g".',
+    'costo: obligatorio. cantidad: número entero natural (0 incluido). En los productos por peso es la cantidad de piezas/unidades en stock.',
     'distribuidor y es_oferta (TRUE/FALSE) son opcionales.',
-    'Ejemplo unitario: P100 | Queso cremoso | La Serenísima | Unitario | 1500 | | | 900 | 10 | Distribuidora Sur | FALSE',
-    'Ejemplo pesable: P200 | Jamón cocido | Paladini | Pesable | | 800 | 1900 | 5000 | 3 | Distribuidora Norte | FALSE',
+    'Ejemplo por unidad: P100 | Queso cremoso | La Serenísima | Lacteos | Queso para untar 300 g | 1500 | | | 900 | 10 | Distribuidora Sur | FALSE',
+    'Ejemplo por peso: P200 | Jamón cocido | Paladini | Fiambres | Jamón cocido natural | | 800 | 1900 | 5000 | 3 | Distribuidora Norte | FALSE',
   ]
   lines.forEach((l) => help.addRow([l]))
   help.getColumn(1).width = 140

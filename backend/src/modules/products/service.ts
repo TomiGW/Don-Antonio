@@ -2,20 +2,24 @@
  * Reglas de negocio de productos: carga manual, listado, autocompletado, edición,
  * ajuste de stock y borrado lógico. El SQL está en `repo.ts`; las rutas en `routes.ts`.
  */
-import type { Db } from '../../db/db.js'
+import type { Db, Queryable } from '../../db/db.js'
 import { isUniqueViolation } from '../../db/errors.js'
 import { badRequest, conflict, invalidField, notFound, unprocessable } from '../../errors.js'
-import { normalizeKey } from '../../domain/normalize.js'
+import { findCategory, indexCategories, kindOf, type CategoryIndex } from '../../domain/categories.js'
 import { PRODUCT_CODE_RE, validateProductInput, type ProductInput } from '../../domain/validation.js'
 import { audit } from '../common/audit.js'
+import { listCategories } from '../categories/repo.js'
 import * as repo from './repo.js'
 
 const DUPLICATE_PRODUCT_MSG = 'Ya existe un producto con ese nombre y marca. Seleccionalo de la lista para sumarle stock.'
 const SUGGESTIONS_LIMIT = 10
 
+/** Categorías vigentes, indexadas para validar la categoría cargada. */
+const loadCategories = async (q: Queryable) => indexCategories(await listCategories(q))
+
 /** Valida los datos crudos o lanza un 400 con todos los errores de campo. */
-function validatedOrThrow(raw: Record<string, unknown>): ProductInput {
-  const result = validateProductInput(raw)
+function validatedOrThrow(raw: Record<string, unknown>, categories: CategoryIndex): ProductInput {
+  const result = validateProductInput(raw, categories)
   if (!result.ok) throw badRequest(result.errors[0]!.message, result.errors)
   return result.value
 }
@@ -37,8 +41,8 @@ export type LoadAction = 'created' | 'stock_added' | 'updated'
  * Si la cantidad es > 0 se registra el ingreso en el libro de stock con su distribuidor y costo.
  */
 export async function manualLoad(db: Db, actor: string, raw: Record<string, unknown>) {
-  const input = validatedOrThrow(raw)
   return translateDuplicate(() => db.tx(async (q) => {
+    const input = validatedOrThrow(raw, await loadCategories(q))
     let productId: number | string
     let code: string
     let stock: number
@@ -73,8 +77,8 @@ export async function suggest(db: Db, text: string) {
   const { where, params, nameStartsWith } = repo.activeProductsFilter(text)
   if (params.length === 0) return { items: [] }
   const result = await db.query<repo.ProductRow>(
-    `SELECT * FROM products WHERE ${where}
-     ORDER BY (name_key LIKE $3 ESCAPE '\\') DESC, name_key, id
+    `${repo.PRODUCT_SELECT} WHERE ${where}
+     ORDER BY (p.name_key LIKE $3 ESCAPE '\\') DESC, p.name_key, p.id
      LIMIT ${SUGGESTIONS_LIMIT}`,
     [...params, nameStartsWith])
   return { items: result.rows.map(repo.toDto) }
@@ -86,9 +90,9 @@ export async function listProducts(db: Db, opts: { q?: string; limit: number; of
   const next = params.length
   const [rows, count] = await Promise.all([
     db.query<repo.ProductRow>(
-      `SELECT * FROM products WHERE ${where} ORDER BY name_key, id LIMIT $${next + 1} OFFSET $${next + 2}`,
+      `${repo.PRODUCT_SELECT} WHERE ${where} ORDER BY p.name_key, p.id LIMIT $${next + 1} OFFSET $${next + 2}`,
       [...params, opts.limit, opts.offset]),
-    db.query<{ n: string }>(`SELECT count(*) AS n FROM products WHERE ${where}`, params),
+    db.query<{ n: string }>(`SELECT count(*) AS n FROM products p WHERE ${where}`, params),
   ])
   return {
     items: rows.rows.map((r) => ({ ...repo.toDto(r), ultimo_ingreso: r.last_entry_at ? new Date(r.last_entry_at).toISOString() : null })),
@@ -100,19 +104,21 @@ const PRICE_FIELDS = ['precio', 'precio_100g', 'precio_250g']
 
 /**
  * Edita los datos del catálogo (no toca stock ni código). Los campos no enviados conservan su valor.
- * Si cambia el tipo, se descartan los precios viejos: hay que enviar los que corresponden al nuevo tipo.
+ * Si la nueva categoría cambia la forma de venta (por unidad ↔ por peso), se descartan los precios viejos:
+ * hay que enviar los que corresponden a la nueva categoría.
  */
 export async function editProduct(db: Db, actor: string, codigo: string, changes: Record<string, unknown>) {
   return translateDuplicate(() => db.tx(async (q) => {
     const existing = await repo.findActiveForUpdate(q, codigo)
     if (!existing) throw notFound(`El producto '${codigo}' no existe.`)
 
+    const categories = await loadCategories(q)
     const current: Record<string, unknown> = { ...repo.toDto(existing), cantidad: 0 }
     delete current.stock
-    const typeChanged = typeof changes.tipo === 'string' && normalizeKey(changes.tipo) !== existing.kind
-    if (typeChanged) for (const field of PRICE_FIELDS) delete current[field]
+    const newCategory = findCategory(categories, changes.categoria)
+    if (newCategory && kindOf(newCategory) !== existing.kind) for (const field of PRICE_FIELDS) delete current[field]
 
-    const input = validatedOrThrow({ ...current, ...changes })
+    const input = validatedOrThrow({ ...current, ...changes }, categories)
     await repo.updateProductAddStock(q, existing.id, input) // cantidad = 0: no cambia el stock
     await audit(q, actor, 'product.edit', { codigo, campos: Object.keys(changes) })
     return { codigo }
@@ -134,6 +140,25 @@ export async function adjustStock(db: Db, actor: string, codigo: string, newStoc
       await audit(q, actor, 'product.stock_adjust', { codigo, anterior: product.stock, nuevo: newStock })
     }
     return { codigo, stock: newStock }
+  })
+}
+
+/**
+ * "Reducir stock" de un Fiambre: se vendió una pieza entera (las ventas de fiambres son por peso y no descuentan stock).
+ * Baja 1 unidad y queda como movimiento `whole_unit` en el libro. Solo pesables y con stock disponible.
+ */
+export async function reduceWholeUnit(db: Db, actor: string, codigo: string) {
+  return db.tx(async (q) => {
+    const product = await repo.findActiveForUpdate(q, codigo)
+    if (!product) throw notFound(`El producto '${codigo}' no existe.`)
+    if (product.kind !== 'pesable') {
+      throw unprocessable('REDUCE_STOCK_NOT_ALLOWED', 'Reducir stock solo está disponible para productos pesables (fiambres).')
+    }
+    if (product.stock <= 0) throw unprocessable('NO_STOCK', 'No hay stock disponible para reducir.')
+    await repo.insertEntry(q, { productId: product.id, distributorId: null, delta: -1, unitCost: product.cost_price, source: 'whole_unit' })
+    await repo.addToStock(q, product.id, -1)
+    await audit(q, actor, 'product.whole_unit_sold', { codigo, anterior: product.stock, nuevo: product.stock - 1 })
+    return { codigo, stock: product.stock - 1 }
   })
 }
 

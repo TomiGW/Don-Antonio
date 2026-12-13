@@ -15,10 +15,12 @@ import { isUniqueViolation } from '../../db/errors.js'
 import type { Config } from '../../config.js'
 import { AppError, conflict, notFound } from '../../errors.js'
 import { classifyRows, type Classification } from '../../domain/classify.js'
+import { findCategory, indexCategories, type CategoryIndex } from '../../domain/categories.js'
 import { normalizeKey } from '../../domain/normalize.js'
 import { validateProductInput, type ProductInput } from '../../domain/validation.js'
 import { ExcelError, parseProductsFile, type ParsedRow } from '../../excel/parse.js'
 import { audit } from '../common/audit.js'
+import { listCategories } from '../categories/repo.js'
 
 const BATCH_TTL_MINUTES = 30
 /** Máximo de errores/avisos que se devuelven en la respuesta (el total real va aparte). */
@@ -50,12 +52,25 @@ function throwAsAppError(e: unknown): never {
 
 // ───────────────────────────── Paso 1: dry-run ─────────────────────────────
 
+/**
+ * Según la categoría, se descartan los precios que no corresponden (si se cargaron por error):
+ * categoría pesable (Fiambres) → se ignora `precio`; categoría por unidad → se ignoran `precio_100g` y `precio_250g`.
+ * Con una categoría inexistente no se descarta nada: la fila falla igual por la categoría.
+ */
+function dropIrrelevantPrices(raw: Record<string, unknown>, categories: CategoryIndex) {
+  const category = findCategory(categories, raw.categoria)
+  if (!category) return
+  if (category.pesable) raw.precio = null
+  else { raw.precio_100g = null; raw.precio_250g = null }
+}
+
 /** 1) Valida el formato de cada dato, fila por fila. */
-function validateRows(rows: ParsedRow[]): { items: ImportItem[]; errors: RowIssue[] } {
+function validateRows(rows: ParsedRow[], categories: CategoryIndex): { items: ImportItem[]; errors: RowIssue[] } {
   const items: ImportItem[] = []
   const errors: RowIssue[] = []
   for (const { row, raw } of rows) {
-    const result = validateProductInput(raw)
+    dropIrrelevantPrices(raw, categories)
+    const result = validateProductInput(raw, categories)
     if (result.ok) { items.push({ row, input: result.value }); continue }
     const rawCode = typeof raw.codigo === 'string' ? raw.codigo.trim().toUpperCase() : raw.codigo == null ? null : String(raw.codigo)
     for (const e of result.errors) errors.push({ row, codigo: rawCode, field: e.field, code: e.code, message: e.message })
@@ -188,7 +203,7 @@ export async function dryRun(db: Db, actor: string, buffer: Buffer, config: Pick
   let parsed: { rows: ParsedRow[] }
   try { parsed = await parseProductsFile(buffer, { maxRows: config.importMaxRows }) } catch (e) { throwAsAppError(e) }
 
-  const { items, errors: formatErrors } = validateRows(parsed.rows)
+  const { items, errors: formatErrors } = validateRows(parsed.rows, indexCategories(await listCategories(db)))
   await matchBlankCodesByName(db, items)
   const codes = await checkCodes(db, items)
   const nameErrors = await checkNameBrandUniqueness(db, items, codes.duplicateRows)
@@ -311,19 +326,22 @@ function toColumnArrays(products: ProductInput[]) {
     products.map((p) => normalizeKey(p.nombre)), products.map((p) => normalizeKey(p.marca)), products.map((p) => p.tipo),
     products.map((p) => p.precio), products.map((p) => p.precio_100g), products.map((p) => p.precio_250g), products.map((p) => p.precio_costo),
     products.map((p) => p.cantidad), products.map((p) => p.es_oferta),
+    products.map((p) => p.categoria_id), products.map((p) => p.descripcion),
   ]
 }
 const UNNEST_PRODUCTS = `unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[],
-                       $10::text[], $11::int[], $12::bool[]) AS t(code, name, brand, nk, bk, kind, pu, p1, p2, cost, qty, offer)`
+                       $10::text[], $11::int[], $12::bool[], $13::bigint[], $14::text[])
+                       AS t(code, name, brand, nk, bk, kind, pu, p1, p2, cost, qty, offer, cat, descr)`
 const INSERT_PRODUCTS_SQL = `
-  INSERT INTO products (code, name, brand, name_key, brand_key, kind, price_unit, price_100g, price_250g, cost_price, stock, is_offer, last_entry_at)
+  INSERT INTO products (code, name, brand, name_key, brand_key, kind, price_unit, price_100g, price_250g, cost_price, stock, is_offer,
+                        category_id, description, last_entry_at)
   SELECT t.code, t.name, t.brand, t.nk, t.bk, t.kind::product_kind, t.pu::numeric, t.p1::numeric, t.p2::numeric, t.cost::numeric,
-         t.qty, t.offer, CASE WHEN t.qty > 0 THEN now() END
+         t.qty, t.offer, t.cat, t.descr, CASE WHEN t.qty > 0 THEN now() END
   FROM ${UNNEST_PRODUCTS}`
 /** Al actualizar también se reactivan los productos eliminados (`deleted_at = NULL`). */
 const UPDATE_PRODUCTS_SQL = `
   UPDATE products p SET name = t.name, brand = t.brand, name_key = t.nk, brand_key = t.bk, kind = t.kind::product_kind,
          price_unit = t.pu::numeric, price_100g = t.p1::numeric, price_250g = t.p2::numeric, cost_price = t.cost::numeric,
-         is_offer = t.offer, stock = p.stock + t.qty,
+         is_offer = t.offer, category_id = t.cat, description = t.descr, stock = p.stock + t.qty,
          last_entry_at = CASE WHEN t.qty > 0 THEN now() ELSE p.last_entry_at END, deleted_at = NULL, updated_at = now()
   FROM ${UNNEST_PRODUCTS} WHERE p.code = t.code`

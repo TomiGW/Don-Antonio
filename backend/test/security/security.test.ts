@@ -85,7 +85,7 @@ describe('seguridad HTTP', () => {
 
     it('un nombre con payload SQL se guarda como texto y no altera la DB', async () => {
       const res = await app.inject({ method: 'POST', url: '/api/v1/products', headers: auth, payload: {
-        nombre: "Robert'); DROP TABLE products;--", marca: "O'Reilly", tipo: 'unitario', precio: 1, precio_costo: 1, cantidad: 1 } })
+        nombre: "Robert'); DROP TABLE products;--", marca: "O'Reilly", categoria: 'Lacteos', precio: 1, precio_costo: 1, cantidad: 1 } })
       expect(res.statusCode).toBe(200)
       const r = await db.query(`SELECT name FROM products WHERE code=$1`, [res.json().codigo])
       expect(r.rows[0].name).toBe("Robert'); DROP TABLE products;--")
@@ -95,7 +95,7 @@ describe('seguridad HTTP', () => {
   describe('prototype pollution', () => {
     it('claves __proto__/constructor en el body no contaminan ni se aceptan', async () => {
       const res = await app.inject({ method: 'POST', url: '/api/v1/products', headers: { ...auth, 'content-type': 'application/json' },
-        payload: '{"__proto__":{"polluted":true},"nombre":"a","marca":"b","tipo":"unitario","precio":1,"precio_costo":1,"cantidad":1}' })
+        payload: '{"__proto__":{"polluted":true},"nombre":"a","marca":"b","categoria":"Lacteos","precio":1,"precio_costo":1,"cantidad":1}' })
       expect(res.statusCode).toBeLessThan(500)
       expect(({} as any).polluted).toBeUndefined()
     })

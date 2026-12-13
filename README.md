@@ -13,27 +13,28 @@ Sistema de administración de **Don Antonio**, un local familiar de fiambres y a
 Hay **un único usuario administrador** (`admin`). Se entra con usuario y contraseña; la sesión se renueva sola y dura hasta 7 días. Si la sesión vence, el sistema vuelve a pedir la clave.
 
 ### 2. Ver y buscar productos (pantalla *Productos*)
-Muestra el catálogo en tarjetas con nombre, marca, código, precio, stock, tipo y fecha del último ingreso. Se puede **buscar por nombre o código** (sin importar tildes ni mayúsculas) y se navega por páginas de 24.
+Muestra el catálogo en tarjetas con nombre, marca, código, descripción, precio, stock, categoría y fecha del último ingreso. Se puede **buscar por nombre o código** (sin importar tildes ni mayúsculas) y se navega por páginas de 24.
 
-- **Unitario:** se vende por unidad, con un solo precio.
-- **Pesable:** se vende por peso, con dos precios: uno **por 100 g** (para pedidos de menos de 250 g) y otro **por 250 g** (para 250 g o más).
+Cada producto tiene una **categoría** (*Fiambres, Lacteos, Pastas, Conservar, Bebidas, Veganos*; se pueden agregar más) y la categoría define cómo se vende:
+- **Fiambres (pesable):** se vende por peso, con dos precios: uno **por 100 g** (para pedidos de menos de 250 g) y otro **por 250 g** (para 250 g o más).
+- **Todas las demás categorías (por unidad):** se vende por unidad, con un solo precio.
 - Las **ofertas** se marcan con una etiqueta y pueden repetir nombre y marca de otro producto.
 
 ### 3. Añadir un producto o sumar stock (botón **+** → *Añadir un nuevo producto*)
-Se completa un formulario (nombre, marca, distribuidor, tipo, precios, costo y cantidad ingresada).
+Se completa un formulario (nombre, marca, distribuidor, categoría, descripción opcional, precios, costo y cantidad ingresada). Al elegir la categoría el formulario muestra el precio que corresponde (por 100 g y 250 g en Fiambres; por unidad en el resto). Si falta una categoría se puede crear ahí mismo con **+ Nueva categoría**.
 - Al escribir el nombre aparecen **sugerencias**: si se elige un producto que ya existe, la carga **actualiza sus datos y le suma la cantidad al stock**.
 - Si no se elige ninguno, se **crea un producto nuevo** y el sistema le asigna un código automático (`P-000123`).
 - No se pueden repetir nombre + marca (salvo ofertas). Cada campo mal cargado se marca con su mensaje.
 
 ### 4. Cargar muchos productos con Excel (botón **+** → *Cargar varios productos*)
-1. Se descarga la **plantilla** de Excel y se completa una fila por producto.
+1. Se descarga la **plantilla** de Excel y se completa una fila por producto. La columna `categoria` es un **desplegable** con las categorías del sistema (si se agrega una categoría nueva, aparece al descargar la plantilla de nuevo); `descripcion` es opcional.
 2. Se sube el archivo: el sistema **lo revisa sin guardar nada** y muestra un resumen (filas, nuevos, existentes, unidades) con **errores** (no dejan continuar) y **advertencias** (se puede continuar).
 3. Si todo está bien se presiona *Continuar* y recién ahí se guarda, todo junto o nada. Se informa cuántos productos se crearon, cuántos se actualizaron y cuántas unidades se sumaron.
 
 Se acepta solo `.xlsx` (hasta 2 MB y 5.000 filas). Detalle de reglas: [`docs/carga-productos.md`](docs/carga-productos.md).
 
 ### 5. Editar y eliminar productos
-- **Editar** (desde la tarjeta): cambia nombre, marca, tipo, precios, costo y oferta. En los **pesables** también se puede corregir el **stock** a mano.
+- **Editar** (desde la tarjeta): cambia nombre, marca, categoría, descripción, precios, costo y oferta. En los **pesables** también se puede corregir el **stock** a mano.
 - **Eliminar**: uno desde su tarjeta, o varios con *Seleccionar varios*. Pide confirmación. El borrado es **lógico**: el producto deja de verse pero su historial se conserva.
 
 ### 6. Imprimir etiquetas de precio (botón **+** → *Generar una nueva etiqueta*)
@@ -44,11 +45,17 @@ Se elige el producto (por código o nombre). Si es **pesable** se escribe el pes
 - **Seguridad:** contraseña guardada con hash argon2id, tokens JWT, límite de intentos de login, validación estricta de todo lo que entra, protección contra archivos Excel maliciosos.
 - **Libro de stock:** el stock de cada producto es la suma de movimientos inmutables (ingresos y ajustes), así siempre se puede explicar de dónde sale cada número.
 
+### 8. Registrar ventas (pantalla *Ventas*)
+- **Nueva venta:** se arma el carrito (producto por nombre o código), se elige la forma de pago (efectivo, transferencia o débito) y, en efectivo, con cuánto paga el cliente (se calcula el vuelto). Los productos **por unidad** descuentan stock (no deja vender más de lo disponible); los **fiambres** se cargan por peso en gramos, con el mismo precio que las etiquetas, y **no** descuentan stock.
+- **Historial:** una fila por venta con id (`V-000123`), fecha, productos y cantidades, precio de cada uno, precio final, forma de pago, pago y devolución. Las ventas **no se editan**. Eliminar una venta pide reconfirmación y devuelve al stock las unidades de los productos por unidad.
+- **Reducir stock (Fiambres):** en la tarjeta de cada fiambre, el botón baja 1 pieza entera del stock y queda registrado.
+
+### 9. Panel principal
+Ventas de los **últimos 30 días** (total, cantidad, ticket promedio, gráfico por día), **productos más vendidos** (por facturación) y botón para **exportar todo el historial de ventas a Excel**.
+
 ### Todavía no disponible
 | Pantalla / función | Estado |
 |---|---|
-| **Panel principal** (métricas de ventas, ranking, destacados) | Pantalla vacía ("Contenido pendiente") |
-| **Ventas** (listado y detalle de tickets) | Pantalla vacía; falta definir el flujo con la ticketera |
 | **Ingresos de stock** (historial) | Los ingresos se guardan, pero aún no hay pantalla para verlos |
 | **Buscador de la barra superior** | Está el campo, pero no hace nada todavía |
 | Categorías, fotos de producto, productos destacados | No implementado |

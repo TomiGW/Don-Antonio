@@ -19,6 +19,19 @@ El **administrador** no es una tabla: usuario y hash de clave vienen de variable
 
 ---
 
+## Categoría (`categories`)
+
+Agrupa los productos y define **cómo se venden**. Se cargan 6 al crear la base (migración `002_categories.sql`): *Fiambres* (pesable), *Lacteos*, *Pastas*, *Conservar*, *Bebidas* y *Veganos* (por unidad). Se pueden agregar más desde la API/pantalla; nunca se borran.
+
+| Campo API | Columna | Tipo | Descripción y reglas |
+|---|---|---|---|
+| `id` | `id` | entero | Identificador. |
+| `nombre` | `name` | texto | Máx. 40, mismas reglas de texto que `nombre` de producto. |
+| — | `name_key` | texto, único | Nombre normalizado (sin tildes/mayúsculas): "Lácteos" y "lacteos" son la misma categoría (409 `DUPLICATE_CATEGORY`). |
+| `pesable` | `is_weighable` | booleano | `true` = se vende por peso (precio por 100 g y 250 g). Solo Fiambres. Las categorías nuevas son siempre `false`. |
+
+**Qué tiene que ver con el producto:** el `tipo` del producto **no se carga, se deriva de su categoría** (`pesable` si la categoría es pesable, `unitario` si no). La columna `products.kind` se sigue guardando (la usan las restricciones de precios y las etiquetas) y el backend la mantiene sincronizada con la categoría.
+
 ## Producto (`products`)
 
 Un artículo del catálogo. Es lo que se lista, edita, elimina y etiqueta.
@@ -29,7 +42,9 @@ Un artículo del catálogo. Es lo que se lista, edita, elimina y etiqueta.
 | `nombre` | `name` | texto | Obligatorio, máx. 120. Sin caracteres de control ni que empiece con `= + - @` (evita fórmulas en Excel). |
 | `marca` | `brand` | texto | Obligatorio, máx. 80. Mismas reglas de texto. |
 | — | `name_key`, `brand_key` | texto | `nombre`/`marca` **normalizados** (minúsculas, sin tildes, la ñ se conserva, espacios colapsados). Sirven para buscar y para la regla de unicidad. Los mantiene el backend. |
-| `tipo` | `kind` | `pesable` \| `unitario` | Cómo se vende. Define qué precios aplican (ver abajo). |
+| `descripcion` | `description` | texto, nulo | Opcional, máx. 500. Mismas reglas de texto que `nombre`. |
+| `categoria` | `category_id` | → `categories`, nulo | Obligatoria al cargar o editar. Se envía el **nombre** (sin importar tildes/mayúsculas). Nulo solo en productos anteriores a las categorías que son por unidad: al editarlos hay que elegir una. |
+| `tipo` | `kind` | `pesable` \| `unitario` | **Derivado de la categoría** (solo lectura en la API). Define qué precios aplican (ver abajo). |
 | `precio` | `price_unit` | dinero, nulo | Precio por unidad. **Solo unitarios.** |
 | `precio_100g` | `price_100g` | dinero, nulo | Precio cada 100 g. **Solo pesables.** Se aplica a pedidos de menos de 250 g. |
 | `precio_250g` | `price_250g` | dinero, nulo | Precio cada 250 g. **Solo pesables.** Se aplica a pedidos de 250 g o más. |
@@ -41,7 +56,7 @@ Un artículo del catálogo. Es lo que se lista, edita, elimina y etiqueta.
 | — | `created_at`, `updated_at` | fecha y hora | Auditoría de fila. |
 
 **Reglas (las hace cumplir la base y también el backend):**
-- **Precios según tipo:** unitario ⇒ solo `precio`; pesable ⇒ solo `precio_100g` y `precio_250g`. Restricción `products_prices_match_kind`.
+- **Precios según categoría:** por unidad ⇒ solo `precio`; Fiambres (pesable) ⇒ solo `precio_100g` y `precio_250g`. Restricción `products_prices_match_kind`.
 - **Unicidad:** no puede haber dos productos **activos y no-oferta** con el mismo `nombre`+`marca` (comparados normalizados). Índice único parcial `products_unique_name_brand`. Al violarla la API responde 409 `DUPLICATE_PRODUCT`.
 - **Dinero:** `NUMERIC(12,2)` en la base (hasta 9.999.999,99); en la API llega como número y en el backend se maneja como texto con 2 decimales para no perder precisión.
 - **Cantidad:** entero entre 0 y 1.000.000.
@@ -63,6 +78,22 @@ Un artículo del catálogo. Es lo que se lista, edita, elimina y etiqueta.
 | `import_batch_id` | uuid, nulo | Lote de carga masiva que lo generó. |
 
 Un mismo producto puede tener muchos ingresos; se distinguen por distribuidor y fecha/hora (requisito del cliente).
+
+Orígenes (`source`): `manual`, `import` (ingresos, siempre positivos), `adjustment` (ajuste manual de pesables), `sale` (venta de un unitario, negativo), `sale_reversal` (devolución al borrar una venta, positivo) y `whole_unit` (fiambre vendido entero con *Reducir stock*, −1). Solo `manual` e `import` deben ser positivos (restricción `stock_entries_delta_sign`).
+
+## Venta (`sales`) y línea de venta (`sale_items`)
+
+Una venta manual, sin facturación (migración `003_sales.sql`). **No se edita**; borrarla es lógico (`deleted_at`) y devuelve al stock las unidades de los unitarios.
+
+| Campo API | Columna | Descripción y reglas |
+|---|---|---|
+| `id` | `code` | `V-000123` (secuencia `sale_code_seq`), único. |
+| `fecha` | `sold_at` | Cuándo se registró. |
+| `total` | `total` | Precio final (`NUMERIC(12,2)`), suma de las líneas. |
+| `forma_pago` | `payment_method` | `efectivo`, `transferencia` o `debito`. |
+| `pago_cliente`, `vuelto` | `amount_paid`, `change_given` | Solo en efectivo (restricción `sales_cash_fields`): `pago ≥ total` y `vuelto = pago − total`; en las demás formas son nulos. |
+
+`sale_items`: `product_id`, `product_code` y `product_name` (copias del momento), `kind`, `quantity` (**unidades** en unitarios, **gramos** en fiambres), `unit_price` (precio por unidad; en fiambres el precio calculado de la línea) y `line_total`. Se guarda el precio vigente en la venta: editar el producto después no la modifica.
 
 ## Distribuidor (`distributors`)
 
@@ -101,7 +132,7 @@ Una fila por acción del administrador, escrita en la misma transacción que el 
 | `action` | Qué pasó (lista abajo). |
 | `detail` | JSON con datos de la acción (código, cantidades, huella del archivo...). Nunca guarda contraseñas ni tokens. |
 
-Acciones: `product.create`, `product.stock_add`, `product.edit`, `product.stock_adjust`, `product.delete`, `import.dry_run`, `import.commit`, `import.cancel`, `label.print`.
+Acciones: `product.create`, `product.stock_add`, `product.edit`, `product.stock_adjust`, `product.whole_unit_sold`, `product.delete`, `sale.create`, `sale.delete`, `import.dry_run`, `import.commit`, `import.cancel`, `label.print`.
 
 ## Control de migraciones (`schema_migrations`)
 
@@ -113,7 +144,7 @@ Acciones: `product.create`, `product.stock_add`, `product.edit`, `product.stock_
 
 ### Datos de entrada de un producto (`ProductInput`)
 Lo que produce la validación (`domain/validation.ts`) a partir de un formulario o una fila de Excel. Es el mismo objeto en los tres flujos (carga manual, edición, carga masiva).
-`codigo` (nulo = producto nuevo) · `nombre` · `marca` · `tipo` · `precio` · `precio_100g` · `precio_250g` · `precio_costo` · `cantidad` (unidades que **ingresan**, no el stock total) · `distribuidor` · `es_oferta`.
+`codigo` (nulo = producto nuevo) · `nombre` · `marca` · `descripcion` · `categoria` / `categoria_id` · `tipo` (derivado) · `precio` · `precio_100g` · `precio_250g` · `precio_costo` · `cantidad` (unidades que **ingresan**, no el stock total) · `distribuidor` · `es_oferta`.
 
 ### Etiqueta
 Se arma al vuelo, no se guarda: producto + peso (si es pesable) + precio calculado (en centavos) + fecha/hora de impresión. Ver [`etiquetas.md`](etiquetas.md).
@@ -127,4 +158,4 @@ Un **access token** JWT (15 min, se envía en `Authorization: Bearer`) y un **re
 ---
 
 ## Datos previstos pero todavía sin implementar
-Ventas/tickets, ítems de venta, fotos de producto, categorías y productos destacados. Están descriptos como sugerencia en [`CONTEXTO_PROYECTO.md`](CONTEXTO_PROYECTO.md) (§5).
+Tickets/facturas (archivo), fotos de producto y productos destacados. Están descriptos como sugerencia en [`CONTEXTO_PROYECTO.md`](CONTEXTO_PROYECTO.md) (§5).

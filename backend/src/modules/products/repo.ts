@@ -12,6 +12,9 @@ export interface ProductRow {
   code: string
   name: string
   brand: string
+  description: string | null
+  /** Nombre de la categoría (JOIN con `categories`); null en productos viejos sin categoría. */
+  category_name: string | null
   kind: 'pesable' | 'unitario'
   price_unit: string | null
   price_100g: string | null
@@ -26,10 +29,13 @@ const toNumberOrNull = (v: string | null) => (v === null ? null : Number(v))
 
 /** Fila de la base → objeto de la API (nombres en español, precios como número). */
 export const toDto = (r: ProductRow) => ({
-  codigo: r.code, nombre: r.name, marca: r.brand, tipo: r.kind,
+  codigo: r.code, nombre: r.name, marca: r.brand, descripcion: r.description, categoria: r.category_name, tipo: r.kind,
   precio: toNumberOrNull(r.price_unit), precio_100g: toNumberOrNull(r.price_100g), precio_250g: toNumberOrNull(r.price_250g),
   precio_costo: Number(r.cost_price), stock: r.stock, es_oferta: r.is_offer,
 })
+
+/** SELECT base de productos: todas sus columnas más el nombre de la categoría. Los filtros usan el alias `p`. */
+export const PRODUCT_SELECT = `SELECT p.*, c.name AS category_name FROM products p LEFT JOIN categories c ON c.id = p.category_id`
 
 /** Escapa `\`, `%` y `_` para usar texto del usuario dentro de un LIKE ... ESCAPE '\'. */
 const escapeLike = (s: string) => s.replace(/[\\%_]/g, '\\$&')
@@ -42,29 +48,29 @@ const escapeLike = (s: string) => s.replace(/[\\%_]/g, '\\$&')
 export function activeProductsFilter(text?: string): { where: string; params: string[]; nameStartsWith: string } {
   const trimmed = text?.trim() ?? ''
   const nameKey = escapeLike(normalizeKey(trimmed))
-  if (nameKey === '') return { where: 'deleted_at IS NULL', params: [], nameStartsWith: '' }
+  if (nameKey === '') return { where: 'p.deleted_at IS NULL', params: [], nameStartsWith: '' }
   return {
-    where: `deleted_at IS NULL AND (name_key LIKE $1 ESCAPE '\\' OR code LIKE $2 ESCAPE '\\')`,
+    where: `p.deleted_at IS NULL AND (p.name_key LIKE $1 ESCAPE '\\' OR p.code LIKE $2 ESCAPE '\\')`,
     params: [`%${nameKey}%`, `${escapeLike(trimmed.toUpperCase())}%`],
     nameStartsWith: `${nameKey}%`,
   }
 }
 
 export async function findActiveByCode(q: Queryable, code: string): Promise<ProductRow | undefined> {
-  const r = await q.query<ProductRow>('SELECT * FROM products WHERE code = $1 AND deleted_at IS NULL', [code])
+  const r = await q.query<ProductRow>(`${PRODUCT_SELECT} WHERE p.code = $1 AND p.deleted_at IS NULL`, [code])
   return r.rows[0]
 }
 
 /** Igual que `findActiveByCode` pero bloquea la fila hasta el fin de la transacción (para modificarla). */
 export async function findActiveForUpdate(q: Queryable, code: string): Promise<ProductRow | undefined> {
-  const r = await q.query<ProductRow>('SELECT * FROM products WHERE code = $1 AND deleted_at IS NULL FOR UPDATE', [code])
+  const r = await q.query<ProductRow>(`${PRODUCT_SELECT} WHERE p.code = $1 AND p.deleted_at IS NULL FOR UPDATE OF p`, [code])
   return r.rows[0]
 }
 
 /** Productos activos con exactamente ese nombre (comparación sin tildes/mayúsculas). Máx. 2: alcanza para detectar ambigüedad. */
 export async function findActiveByName(q: Queryable, name: string): Promise<ProductRow[]> {
   const r = await q.query<ProductRow>(
-    'SELECT * FROM products WHERE name_key = $1 AND deleted_at IS NULL ORDER BY id LIMIT 2', [normalizeKey(name)])
+    `${PRODUCT_SELECT} WHERE p.name_key = $1 AND p.deleted_at IS NULL ORDER BY p.id LIMIT 2`, [normalizeKey(name)])
   return r.rows
 }
 
@@ -80,34 +86,39 @@ export async function upsertDistributor(q: Queryable, name: string | null): Prom
 /** Agrega un movimiento al libro de stock (`stock_entries`). `delta` es positivo salvo en ajustes manuales. */
 export async function insertEntry(q: Queryable, e: {
   productId: number | string; distributorId: number | null; delta: number; unitCost: string
-  source: 'manual' | 'import' | 'adjustment'; batchId?: string | null
+  source: 'manual' | 'import' | 'adjustment' | 'sale' | 'sale_reversal' | 'whole_unit'; batchId?: string | null
 }) {
   await q.query(
     `INSERT INTO stock_entries (product_id, distributor_id, delta, unit_cost, source, import_batch_id)
      VALUES ($1, $2, $3, $4, $5, $6)`, [e.productId, e.distributorId, e.delta, e.unitCost, e.source, e.batchId ?? null])
 }
 
+/** Suma (o resta, si `delta` es negativo) unidades al stock del producto. No escribe el libro: el llamador agrega su `insertEntry`. */
+export async function addToStock(q: Queryable, id: number | string, delta: number) {
+  await q.query('UPDATE products SET stock = stock + $2, updated_at = now() WHERE id = $1', [id, delta])
+}
+
 /** Inserta un producto nuevo con código autogenerado. Lanza 23505 si choca nombre+marca. */
 export async function insertProduct(q: Queryable, p: ProductInput): Promise<{ id: number; code: string }> {
   const r = await q.query<{ id: string; code: string }>(
-    `INSERT INTO products (code, name, brand, name_key, brand_key, kind, price_unit, price_100g, price_250g,
-                           cost_price, stock, is_offer, last_entry_at)
-     VALUES ('P-' || lpad(nextval('product_code_seq')::text, 6, '0'), $1, $2, $3, $4, $5::product_kind, $6, $7, $8, $9,
-             $10::int, $11, CASE WHEN $10::int > 0 THEN now() END)
+    `INSERT INTO products (code, name, brand, name_key, brand_key, description, category_id, kind, price_unit, price_100g,
+                           price_250g, cost_price, stock, is_offer, last_entry_at)
+     VALUES ('P-' || lpad(nextval('product_code_seq')::text, 6, '0'), $1, $2, $3, $4, $5, $6, $7::product_kind, $8, $9, $10, $11,
+             $12::int, $13, CASE WHEN $12::int > 0 THEN now() END)
      RETURNING id, code`,
-    [p.nombre, p.marca, normalizeKey(p.nombre), normalizeKey(p.marca), p.tipo, p.precio, p.precio_100g, p.precio_250g,
-     p.precio_costo, p.cantidad, p.es_oferta])
+    [p.nombre, p.marca, normalizeKey(p.nombre), normalizeKey(p.marca), p.descripcion, p.categoria_id, p.tipo, p.precio,
+     p.precio_100g, p.precio_250g, p.precio_costo, p.cantidad, p.es_oferta])
   return { id: Number(r.rows[0]!.id), code: r.rows[0]!.code }
 }
 
 /** Actualiza el catálogo de un producto y le suma `p.cantidad` al stock. Devuelve el stock resultante. */
 export async function updateProductAddStock(q: Queryable, id: number | string, p: ProductInput): Promise<number> {
   const r = await q.query<{ stock: number }>(
-    `UPDATE products SET name=$2, brand=$3, name_key=$4, brand_key=$5, kind=$6::product_kind, price_unit=$7,
-            price_100g=$8, price_250g=$9, cost_price=$10, is_offer=$11, stock = stock + $12::int,
-            last_entry_at = CASE WHEN $12::int > 0 THEN now() ELSE last_entry_at END, updated_at = now()
+    `UPDATE products SET name=$2, brand=$3, name_key=$4, brand_key=$5, description=$6, category_id=$7, kind=$8::product_kind,
+            price_unit=$9, price_100g=$10, price_250g=$11, cost_price=$12, is_offer=$13, stock = stock + $14::int,
+            last_entry_at = CASE WHEN $14::int > 0 THEN now() ELSE last_entry_at END, updated_at = now()
      WHERE id=$1 RETURNING stock`,
-    [id, p.nombre, p.marca, normalizeKey(p.nombre), normalizeKey(p.marca), p.tipo, p.precio, p.precio_100g,
-     p.precio_250g, p.precio_costo, p.es_oferta, p.cantidad])
+    [id, p.nombre, p.marca, normalizeKey(p.nombre), normalizeKey(p.marca), p.descripcion, p.categoria_id, p.tipo, p.precio,
+     p.precio_100g, p.precio_250g, p.precio_costo, p.es_oferta, p.cantidad])
   return r.rows[0]!.stock
 }

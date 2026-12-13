@@ -126,6 +126,7 @@ A la hora de seleccionar 'Eliminar producto/s' (Ver CONTEXTO_PROYECTO.md - Secci
 
 Detalle técnico y contrato de la API en [`backend/README.md`](../backend/README.md). Decisiones tomadas al implementar:
 
+- **Categoría y descripción (rediseño del modelo)**: cada producto lleva una `categoria` (obligatoria) y una `descripcion` (opcional). Categorías iniciales: Fiambres, Lacteos, Pastas, Conservar, Bebidas y Veganos; el sistema permite sumar nuevas (`POST /categories`, o "+ Nueva categoría" en el formulario) y aparecen en el desplegable de la planilla de carga masiva. **El tipo ya no se elige**: lo define la categoría. Los productos de *Fiambres* son pesables (precio por 100 g y 250 g); los de todas las demás categorías se venden por unidad (un solo precio). Las categorías nuevas son siempre por unidad. Productos ya cargados: los pesables pasaron a Fiambres; los unitarios quedan "sin categoría" hasta editarlos.
 - **Una sola entidad**: toda carga (manual o fila de Excel) lleva `cantidad` (entero natural, 0 incluido, también en pesables). Código nuevo ⇒ se crea el producto; código existente ⇒ se actualizan sus datos y se **suma** la cantidad al stock.
 - **Carga manual**: el código no se muestra; se autogenera (`P-000123`). Para sumar stock a uno existente se elige el producto del autocompletado por nombre (`GET /products/suggest`), se completan/modifican los datos y se suma la cantidad.
 - **Pesables**: ajuste manual del stock disponible (`PATCH /products/:codigo/stock`), bloqueado (422) para unitarios.

@@ -41,6 +41,7 @@ Validación de entrada estricta: Ajv con `removeAdditional:false`, `coerceTypes:
 - **`migrate.ts`**: `migrate(db)` aplica en orden alfabético los `.sql` de `db/migrations/` que no figuren en `schema_migrations`, cada uno en su transacción. **Para cambiar el esquema se agrega un archivo nuevo (`002_...sql`); nunca se edita uno ya aplicado.**
 - **`migrate-cli.ts`**: `npm run migrate` aplica las pendientes sin levantar la API.
 - **`migrations/001_init.sql`**: tablas, tipos (`product_kind`, `stock_source`, `batch_status`), secuencia de códigos e índices. Explicado en [`../modelo-de-datos.md`](../modelo-de-datos.md).
+- **`migrations/002_categories.sql`**: tabla `categories` con las 6 categorías iniciales, y `products.description` y `products.category_id`. Los productos pesables existentes pasan a *Fiambres*; los unitarios quedan sin categoría hasta que se editen.
 
 ## `modules/common/audit.ts`
 `audit(q, actor, action, detail)` inserta una fila en `audit_log`. Se llama con el `q` de la transacción en curso para que el registro y el cambio se confirmen (o deshagan) juntos.

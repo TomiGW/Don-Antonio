@@ -2,6 +2,8 @@
 
 Catálogo y stock: carga manual, listado, autocompletado, edición, ajuste de stock y borrado lógico. Endpoints en [`../api.md`](../api.md#productos); datos en [`../modelo-de-datos.md`](../modelo-de-datos.md#producto-products).
 
+Las consultas de `repo.ts` leen siempre de `PRODUCT_SELECT` (productos + nombre de la categoría); los filtros usan el alias `p`. Las categorías tienen su propio módulo: `modules/categories` (`GET/POST /categories`).
+
 ## `routes.ts`
 Define las 6 rutas y sus schemas JSON; no tiene lógica. Puntos a saber:
 - `requireAuth(app)` exige sesión antes de validar nada.
@@ -12,10 +14,10 @@ Define las 6 rutas y sus schemas JSON; no tiene lógica. Puntos a saber:
 ## `service.ts` — reglas de negocio
 | Función | Qué hace |
 |---|---|
-| `manualLoad(db, actor, raw)` | Valida y, en **una transacción**: sin `codigo` crea el producto (código `P-######`); con `codigo` actualiza el catálogo del existente y **suma** `cantidad` al stock (404 si no existe). Si `cantidad > 0` registra el ingreso en `stock_entries` con su distribuidor y costo. Audita `product.create` / `product.stock_add`. Devuelve `{codigo, accion, stock}`. |
+| `manualLoad(db, actor, raw)` | En **una transacción** lee las categorías, valida y: sin `codigo` crea el producto (código `P-######`); con `codigo` actualiza el catálogo del existente y **suma** `cantidad` al stock (404 si no existe). Si `cantidad > 0` registra el ingreso en `stock_entries` con su distribuidor y costo. Audita `product.create` / `product.stock_add`. Devuelve `{codigo, accion, stock}`. |
 | `suggest(db, texto)` | Hasta 10 coincidencias por nombre (en cualquier parte, sin tildes/mayúsculas) o código (prefijo). Las que **empiezan** con el texto van primero. |
 | `listProducts(db, {q, limit, offset})` | Página de productos activos ordenados por nombre + total; agrega `ultimo_ingreso`. La consulta de la página y la del total se ejecutan en paralelo con el mismo filtro. |
-| `editProduct(db, actor, codigo, cambios)` | Mezcla los datos actuales con los `cambios` y vuelve a validar todo (así nunca queda un producto inválido). Si cambia el `tipo`, descarta los precios viejos para que se exijan los del nuevo tipo. No toca el stock (reutiliza la actualización con `cantidad = 0`). |
+| `editProduct(db, actor, codigo, cambios)` | Mezcla los datos actuales con los `cambios` y vuelve a validar todo (así nunca queda un producto inválido). Si la nueva `categoria` cambia la forma de venta (por unidad ↔ Fiambres), descarta los precios viejos para que se exijan los de la nueva categoría. Un producto viejo sin categoría exige elegir una. No toca el stock (reutiliza la actualización con `cantidad = 0`). |
 | `adjustStock(db, actor, codigo, nuevoStock)` | Solo pesables (422 `STOCK_ADJUST_NOT_ALLOWED` si no). Registra un movimiento `adjustment` con la diferencia (puede ser negativa) y fija el stock. Si no cambió, no hace nada. |
 | `deleteProducts(db, actor, codes)` | Valida el formato de los códigos, elimina duplicados de la lista y hace el borrado lógico en una sola consulta. Los códigos inexistentes vuelven como `warnings`, no como error. |
 

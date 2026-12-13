@@ -1,0 +1,51 @@
+/** Rutas HTTP de ventas (`/api/v1/sales...`). Las ventas no se editan: solo se crean, se listan y se borran. */
+import type { FastifyInstance } from 'fastify'
+import type { Db } from '../../db/db.js'
+import { requireAuth } from '../../http/schemas.js'
+import * as service from './service.js'
+
+/** Valor escalar cualquiera: el tipo y formato reales los valida `validateSaleInput`. */
+const scalar = { type: ['string', 'number', 'boolean', 'null'], maxLength: 200 }
+
+const listQuery = {
+  type: 'object', additionalProperties: false,
+  properties: {
+    limit: { type: 'string', pattern: '^([1-9]\\d?|1\\d\\d|200)$' }, // 1..200
+    offset: { type: 'string', pattern: '^\\d{1,9}$' },
+  },
+}
+const saleParam = { type: 'object', required: ['id'], properties: { id: { type: 'string', pattern: '^V-\\d{1,12}$' } } }
+
+const DEFAULT_PAGE_SIZE = 50
+
+export async function saleRoutes(app: FastifyInstance, opts: { db: Db }) {
+  const { db } = opts
+  requireAuth(app)
+
+  app.post('/sales', {
+    schema: {
+      body: {
+        type: 'object', additionalProperties: false,
+        properties: {
+          items: { type: 'array', maxItems: 100, items: { type: 'object', additionalProperties: false, properties: { codigo: scalar, cantidad: scalar } } },
+          forma_pago: scalar, pago_cliente: scalar,
+        },
+      },
+    },
+  }, async (req) => service.createSale(db, req.admin, req.body as Record<string, unknown>))
+
+  app.get('/sales', { schema: { querystring: listQuery } }, async (req) => {
+    const { limit, offset } = req.query as { limit?: string; offset?: string }
+    return service.listSales(db, { limit: limit ? Number(limit) : DEFAULT_PAGE_SIZE, offset: offset ? Number(offset) : 0 })
+  })
+
+  app.get('/sales/stats', async () => service.salesStats(db))
+
+  app.get('/sales/export', async (_req, reply) => reply
+    .header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+    .header('content-disposition', 'attachment; filename="historial-de-ventas.xlsx"')
+    .send(await service.exportSales(db)))
+
+  app.delete('/sales/:id', { schema: { params: saleParam } },
+    async (req) => service.deleteSale(db, req.admin, (req.params as { id: string }).id))
+}
