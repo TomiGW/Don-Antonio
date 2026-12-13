@@ -1,0 +1,102 @@
+name: Build backend image
+
+# Se activa cuando exista backend/Dockerfile. Publica la imagen en dos lugares:
+#  1) ghcr.io (multi-arch)         -> PC del local / contingencia (infra/scripts/run-local.ps1)
+#  2) bucket de releases de OCI    -> la VM web (egress cerrado a Internet, no puede hacer pull de ghcr.io)
+# TODO (cuando se defina el stack del backend): agregar a la VM web el timer que haga `podman load` del tarball.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "backend/**"
+      - ".github/workflows/deploy-backend.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-backend
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/don-antonio-backend
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verificar que exista el backend
+        id: guard
+        run: |
+          if [ -f backend/Dockerfile ]; then echo "present=true" >> "$GITHUB_OUTPUT"; else echo "present=false" >> "$GITHUB_OUTPUT"; echo "No hay backend/Dockerfile todavia: nada que construir."; fi
+
+      - uses: docker/setup-qemu-action@v3
+        if: steps.guard.outputs.present == 'true'
+
+      - uses: docker/setup-buildx-action@v3
+        if: steps.guard.outputs.present == 'true'
+
+      - uses: docker/login-action@v3
+        if: steps.guard.outputs.present == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # La VM es ARM (Ampere A1); la PC del local es amd64: se publican ambas.
+      - name: Publicar en ghcr.io
+        if: steps.guard.outputs.present == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          platforms: linux/arm64,linux/amd64
+          push: true
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+
+      - name: Exportar imagen arm64 para la VM
+        if: steps.guard.outputs.present == 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          platforms: linux/arm64
+          tags: don-antonio-backend:${{ github.sha }}
+          outputs: type=docker,dest=${{ runner.temp }}/backend.tar
+
+      - name: Subir tarball al bucket de releases
+        if: steps.guard.outputs.present == 'true'
+        env:
+          OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
+          OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_REGION: ${{ secrets.OCI_REGION }}
+          OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+          OCI_NAMESPACE: ${{ secrets.OCI_NAMESPACE }}
+          OCI_BUCKET: ${{ secrets.OCI_BUCKET }}
+        run: |
+          set -euo pipefail
+          gzip -f "$RUNNER_TEMP/backend.tar"
+          pip install --quiet oci-cli
+          umask 077
+          mkdir -p "$HOME/.oci"
+          printf '%s\n' "$OCI_PRIVATE_KEY" > "$HOME/.oci/key.pem"
+          cat > "$HOME/.oci/config" <<EOF
+          [DEFAULT]
+          user=$OCI_USER_OCID
+          tenancy=$OCI_TENANCY_OCID
+          fingerprint=$OCI_FINGERPRINT
+          region=$OCI_REGION
+          key_file=$HOME/.oci/key.pem
+          EOF
+          key="backend/${GITHUB_SHA}.tar.gz"
+          oci os object put -ns "$OCI_NAMESPACE" -bn "$OCI_BUCKET" --name "$key" --file "$RUNNER_TEMP/backend.tar.gz" --force
+          printf '%s' "$key" > "$RUNNER_TEMP/backend-current"
+          oci os object put -ns "$OCI_NAMESPACE" -bn "$OCI_BUCKET" --name backend-current --file "$RUNNER_TEMP/backend-current" --force
+          rm -rf "$HOME/.oci"

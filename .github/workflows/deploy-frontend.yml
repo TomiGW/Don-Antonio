@@ -1,0 +1,78 @@
+name: Deploy frontend
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "frontend/**"
+      - ".github/workflows/deploy-frontend.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-frontend
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run lint
+          npm run build
+
+      - name: Empaquetar release
+        run: tar -czf "$RUNNER_TEMP/release.tar.gz" -C frontend/dist .
+
+      - name: Instalar y configurar OCI CLI
+        env:
+          OCI_USER_OCID: ${{ secrets.OCI_USER_OCID }}
+          OCI_TENANCY_OCID: ${{ secrets.OCI_TENANCY_OCID }}
+          OCI_FINGERPRINT: ${{ secrets.OCI_FINGERPRINT }}
+          OCI_REGION: ${{ secrets.OCI_REGION }}
+          OCI_PRIVATE_KEY: ${{ secrets.OCI_PRIVATE_KEY }}
+        run: |
+          pip install --quiet oci-cli
+          umask 077
+          mkdir -p "$HOME/.oci"
+          printf '%s\n' "$OCI_PRIVATE_KEY" > "$HOME/.oci/key.pem"
+          cat > "$HOME/.oci/config" <<EOF
+          [DEFAULT]
+          user=$OCI_USER_OCID
+          tenancy=$OCI_TENANCY_OCID
+          fingerprint=$OCI_FINGERPRINT
+          region=$OCI_REGION
+          key_file=$HOME/.oci/key.pem
+          EOF
+
+      - name: Subir release y mover el puntero "current"
+        env:
+          OCI_NAMESPACE: ${{ secrets.OCI_NAMESPACE }}
+          OCI_BUCKET: ${{ secrets.OCI_BUCKET }}
+        run: |
+          set -euo pipefail
+          key="releases/${GITHUB_SHA}.tar.gz"
+          oci os object put -ns "$OCI_NAMESPACE" -bn "$OCI_BUCKET" \
+            --name "$key" --file "$RUNNER_TEMP/release.tar.gz" --force
+          printf '%s' "$key" > "$RUNNER_TEMP/current"
+          oci os object put -ns "$OCI_NAMESPACE" -bn "$OCI_BUCKET" \
+            --name current --file "$RUNNER_TEMP/current" --force
+          echo "Publicado $key. El servidor lo toma en ~1 minuto."
+
+      - name: Limpiar credenciales
+        if: always()
+        run: rm -rf "$HOME/.oci"
