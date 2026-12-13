@@ -1,12 +1,13 @@
 import { NavLink, Outlet, Navigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
+import { FEATURES } from '../features'
 import AddMenu from './AddMenu'
 
 const links = [
-  { to: '/', label: 'Panel principal' },
-  { to: '/ventas', label: 'Ventas' },
-  { to: '/productos', label: 'Productos' },
-]
+  { to: '/', label: 'Panel principal', enabled: FEATURES.dashboard },
+  { to: '/ventas', label: 'Ventas', enabled: FEATURES.ventas },
+  { to: '/productos', label: 'Productos', enabled: FEATURES.productos },
+].filter((l) => l.enabled)
 
 export default function Layout() {
   const { token, loading, logout } = useAuth()
@@ -27,11 +28,15 @@ export default function Layout() {
             </NavLink>
           ))}
         </nav>
-        <div className="sidebar-foot">Local familiar · Marítimo, Argentina</div>
+        <div className="sidebar-foot">Amor de familia.</div>
       </aside>
       <main className="main">
         <div className="topbar">
-          <input className="search" type="search" placeholder="Buscar productos, tickets o distribuidores" />
+          {FEATURES.busquedaGlobal ? (
+            <input className="search" type="search" placeholder="Buscar productos, tickets o distribuidores" />
+          ) : (
+            <div className="topbar-spacer" />
+          )}
           <button className="btn secundario" onClick={() => void logout()}>Salir</button>
         </div>
         <Outlet />
