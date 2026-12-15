@@ -5,10 +5,10 @@ import { buildAuthedApp } from '../helpers/auth.js'
 import { resetDb } from '../helpers/reset.js'
 
 const unit = (o: Record<string, unknown> = {}) => ({
-  nombre: 'Queso cremoso', marca: 'La Serenísima', categoria: 'Lacteos', descripcion: 'Queso para untar 300 g', precio: 1500, precio_costo: 900, cantidad: 10, ...o,
+  nombre: 'Queso cremoso', marca: 'La Serenísima', categoria: 'Lacteos', tipo: 'unitario', descripcion: 'Queso para untar 300 g', precio: 1500, precio_costo: 900, cantidad: 10, ...o,
 })
 const peso = (o: Record<string, unknown> = {}) => ({
-  nombre: 'Jamón cocido', marca: 'Paladini', categoria: 'Fiambres', precio_100g: 800, precio_250g: 1900, precio_costo: 5000, cantidad: 3, ...o,
+  nombre: 'Jamón cocido', marca: 'Paladini', categoria: 'Fiambres', tipo: 'pesable', precio_100g: 800, precio_250g: 1900, precio_costo: 5000, cantidad: 3, ...o,
 })
 
 describe('productos', () => {
@@ -82,13 +82,36 @@ describe('productos', () => {
       expect((await db.query('SELECT count(*)::int c FROM products')).rows[0].c).toBe(0)
     })
 
-    it('la categoría define el tipo: Fiambres ⇒ pesable; cualquier otra ⇒ por unidad', async () => {
-      const f = (await post(peso())).json().codigo
-      expect(await row(f)).toMatchObject({ kind: 'pesable', category_id: 1 })
-      for (const categoria of ['Lacteos', 'Pastas', 'Conservar', 'Bebidas', 'Veganos']) {
-        const { codigo } = (await post(unit({ nombre: `P ${categoria}`, categoria }))).json()
-        expect((await row(codigo)).kind).toBe('unitario')
+    it('el tipo se elige y se combina con cualquier categoría (pesable o unitario)', async () => {
+      const cases: [string, string, Record<string, unknown>][] = [
+        ['Fiambres', 'unitario', { precio: 700 }],
+        ['Fiambres', 'pesable', { precio_100g: 800, precio_250g: 1900 }],
+        ['Lacteos', 'unitario', { precio: 1500 }],
+        ['Lacteos', 'pesable', { precio: 4000 }],
+        ['Bebidas', 'pesable', { precio: 900 }],
+      ]
+      for (const [i, [categoria, tipo, precios]] of cases.entries()) {
+        const body = { ...unit({ nombre: `P${i}`, categoria, tipo, precio: undefined }), ...precios }
+        const res = await post(body)
+        expect(res.statusCode, `${categoria} ${tipo}`).toBe(200)
+        expect(await row(res.json().codigo)).toMatchObject({ kind: tipo })
       }
+    })
+
+    it('pesable de una categoría sin tramos: "precio" es el precio por kilo (y no admite precios por 100/250 g)', async () => {
+      const { codigo } = (await post(unit({ tipo: 'pesable', precio: 4500 }))).json()
+      const p = await row(codigo)
+      expect(p).toMatchObject({ kind: 'pesable', price_100g: null, price_250g: null })
+      expect(Number(p.price_unit)).toBe(4500)
+      expect((await post(unit({ nombre: 'X', tipo: 'pesable', precio: undefined, precio_100g: 8, precio_250g: 19 }))).statusCode).toBe(400)
+    })
+
+    it('tipo: obligatorio y solo "pesable" o "unitario"', async () => {
+      const missing = await post(unit({ tipo: undefined }))
+      expect(missing.statusCode).toBe(400)
+      expect(missing.json().error.message).toBe("Falta cargar el siguiente dato: 'tipo'.")
+      expect((await post(unit({ tipo: 'granel' }))).json().error.message).toBe("El valor cargado en 'tipo' es incorrecto.")
+      expect((await post(unit({ nombre: 'Otro', tipo: 'UNITARIO' }))).statusCode).toBe(200)
     })
 
     it('categoría: obligatoria y tiene que existir (sin importar tildes ni mayúsculas)', async () => {
@@ -101,9 +124,10 @@ describe('productos', () => {
       expect((await post(unit({ nombre: 'Otro', categoria: 'LÁCTEOS' }))).statusCode).toBe(200)
     })
 
-    it('en Fiambres exige los precios por peso y rechaza el precio por unidad; en las demás al revés', async () => {
+    it('un fiambre pesable exige los precios por 100/250 g y rechaza "precio"; un fiambre unitario o cualquier otro producto, al revés', async () => {
       expect((await post(peso({ precio_100g: undefined }))).statusCode).toBe(400)
       expect((await post(peso({ precio: 10 }))).statusCode).toBe(400)
+      expect((await post(peso({ nombre: 'Fiambre unitario', tipo: 'unitario' }))).statusCode).toBe(400) // trae precios por tramos
       expect((await post(unit({ categoria: 'Bebidas', precio: undefined, precio_100g: 8, precio_250g: 19 }))).statusCode).toBe(400)
     })
 
@@ -113,8 +137,7 @@ describe('productos', () => {
       expect((await post(unit({ nombre: 'Z', descripcion: '=1+1' }))).statusCode).toBe(400)
     })
 
-    it('rechaza campos desconocidos (incluido stock y tipo: ahora lo define la categoría) y tipos mal formados', async () => {
-      expect((await post(unit({ tipo: 'unitario' }))).statusCode).toBe(400)
+    it('rechaza campos desconocidos (incluido stock) y tipos mal formados', async () => {
       expect((await post(unit({ stock: 999 }))).statusCode).toBe(400)
       expect((await post(unit({ id: 1 }))).statusCode).toBe(400)
       expect((await post(unit({ nombre: { $ne: 1 } }))).statusCode).toBe(400)
@@ -253,17 +276,30 @@ describe('productos', () => {
       expect(bad.statusCode).toBe(400)
       expect(bad.json().error.message).toBe("El valor cargado en 'precio' es incorrecto.")
     })
-    it('cambiar a Fiambres exige enviar los precios por peso', async () => {
-      expect((await patch(codigo, { categoria: 'Fiambres' })).statusCode).toBe(400)
-      const ok = await patch(codigo, { categoria: 'Fiambres', precio_100g: 100, precio_250g: 220 })
+    it('pasar de unitario a pesable exige un precio nuevo (el de unidad no vale como precio por kilo)', async () => {
+      expect((await patch(codigo, { tipo: 'pesable' })).statusCode).toBe(400)
+      expect((await patch(codigo, { tipo: 'pesable', precio: 4000 })).statusCode).toBe(200)
+      const p = await row(codigo)
+      expect(p).toMatchObject({ kind: 'pesable', category_id: 2, price_100g: null })
+      expect(Number(p.price_unit)).toBe(4000)
+    })
+    it('un unitario pasa a Fiambres sin cambiar de precio, pero un pesable por kilo que pasa a Fiambres exige los tramos', async () => {
+      expect((await patch(codigo, { categoria: 'Fiambres' })).statusCode).toBe(200) // Fiambres unitario: sigue usando "precio"
+      expect(await row(codigo)).toMatchObject({ kind: 'unitario', category_id: 1 })
+      await patch(codigo, { tipo: 'pesable', precio: 4000 }) // Fiambres pesable por kilo no existe: pide tramos
+      expect((await patch(codigo, { tipo: 'pesable' })).statusCode).toBe(400)
+      const ok = await patch(codigo, { tipo: 'pesable', precio_100g: 100, precio_250g: 220 })
       expect(ok.statusCode).toBe(200)
       expect(await row(codigo)).toMatchObject({ kind: 'pesable', price_unit: null, category_id: 1 })
     })
-    it('pasar de Fiambres a otra categoría exige el precio por unidad', async () => {
+    it('pasar un fiambre pesable a otra categoría exige el precio por kilo; a unitario, el precio por unidad', async () => {
       const f = (await post(peso({ nombre: 'Salame' }))).json().codigo
       expect((await patch(f, { categoria: 'Pastas' })).statusCode).toBe(400)
       expect((await patch(f, { categoria: 'Pastas', precio: 900 })).statusCode).toBe(200)
-      expect(await row(f)).toMatchObject({ kind: 'unitario', price_100g: null, price_250g: null, category_id: 3 })
+      expect(await row(f)).toMatchObject({ kind: 'pesable', price_100g: null, price_250g: null, category_id: 3 })
+      expect((await patch(f, { tipo: 'unitario' })).statusCode).toBe(400)
+      expect((await patch(f, { tipo: 'unitario', precio: 950 })).statusCode).toBe(200)
+      expect(await row(f)).toMatchObject({ kind: 'unitario', category_id: 3 })
     })
     it('cambiar entre categorías por unidad conserva el precio; la descripción se edita y se puede quitar', async () => {
       expect((await patch(codigo, { categoria: 'Bebidas', descripcion: 'Nueva descripción' })).statusCode).toBe(200)
@@ -272,8 +308,8 @@ describe('productos', () => {
       expect((await patch(codigo, { descripcion: null })).statusCode).toBe(200)
       expect((await row(codigo)).description).toBeNull()
     })
-    it('"tipo" ya no se puede editar y una categoría inexistente ⇒ 400', async () => {
-      expect((await patch(codigo, { tipo: 'pesable' })).statusCode).toBe(400)
+    it('un tipo o una categoría inexistentes ⇒ 400', async () => {
+      expect((await patch(codigo, { tipo: 'granel' })).statusCode).toBe(400)
       expect((await patch(codigo, { categoria: 'Ferretería' })).statusCode).toBe(400)
     })
     it('un producto viejo sin categoría exige elegirla al editarlo', async () => {

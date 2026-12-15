@@ -15,13 +15,14 @@ Hay **un único usuario administrador** (`admin`). Se entra con usuario y contra
 ### 2. Ver y buscar productos (pantalla *Productos*)
 Muestra el catálogo en tarjetas con nombre, marca, código, descripción, precio, stock, categoría y fecha del último ingreso. Se puede **buscar por nombre o código** (sin importar tildes ni mayúsculas) y se navega por páginas de 24.
 
-Cada producto tiene una **categoría** (*Fiambres, Lacteos, Pastas, Conservar, Bebidas, Veganos*; se pueden agregar más) y la categoría define cómo se vende:
-- **Fiambres (pesable):** se vende por peso, con dos precios: uno **por 100 g** (para pedidos de menos de 250 g) y otro **por 250 g** (para 250 g o más).
-- **Todas las demás categorías (por unidad):** se vende por unidad, con un solo precio.
+Cada producto tiene una **categoría** (*Fiambres, Lacteos, Pastas, Conservar, Bebidas, Veganos*; se pueden agregar más) y un **tipo** (*unitario* o *pesable*). El tipo se elige aparte y se combina con cualquier categoría (Panificados pesables o unitarios, Fiambres pesables o unitarios…). El precio depende de ambos:
+- **Unitario (cualquier categoría):** un solo precio, **por unidad**.
+- **Pesable que no es de Fiambres:** un solo precio, **por kilo**. Al vender o etiquetar se indica el peso y el total es proporcional.
+- **Pesable de Fiambres:** dos precios, uno **por 100 g** (para pedidos de menos de 250 g) y otro **por 250 g** (para 250 g o más), como siempre.
 - Las **ofertas** se marcan con una etiqueta y pueden repetir nombre y marca de otro producto.
 
 ### 3. Añadir un producto o sumar stock (botón **+** → *Añadir un nuevo producto*)
-Se completa un formulario (nombre, marca, distribuidor, categoría, descripción opcional, precios, costo y cantidad ingresada). Al elegir la categoría el formulario muestra el precio que corresponde (por 100 g y 250 g en Fiambres; por unidad en el resto). Si falta una categoría se puede crear ahí mismo con **+ Nueva categoría**.
+Se completa un formulario (nombre, marca, distribuidor, categoría, tipo, descripción opcional, precios, costo y cantidad ingresada). Según el tipo y la categoría el formulario muestra el precio que corresponde (por 100 g y 250 g en un fiambre pesable; por kilo en otro pesable; por unidad en un unitario). Si falta una categoría se puede crear ahí mismo con **+ Nueva categoría**.
 - Al escribir el nombre aparecen **sugerencias**: si se elige un producto que ya existe, la carga **actualiza sus datos y le suma la cantidad al stock**.
 - Si no se elige ninguno, se **crea un producto nuevo** y el sistema le asigna un código automático (`P-000123`).
 - No se pueden repetir nombre + marca (salvo ofertas). Cada campo mal cargado se marca con su mensaje.
@@ -34,7 +35,7 @@ Se completa un formulario (nombre, marca, distribuidor, categoría, descripción
 Se acepta solo `.xlsx` (hasta 2 MB y 5.000 filas). Detalle de reglas: [`docs/carga-productos.md`](docs/carga-productos.md).
 
 ### 5. Editar y eliminar productos
-- **Editar** (desde la tarjeta): cambia nombre, marca, categoría, descripción, precios, costo y oferta. En los **pesables** también se puede corregir el **stock** a mano.
+- **Editar** (desde la tarjeta): cambia nombre, marca, categoría, tipo, descripción, precios, costo y oferta. En los **pesables** también se puede corregir el **stock** a mano.
 - **Eliminar**: uno desde su tarjeta, o varios con *Seleccionar varios*. Pide confirmación. El borrado es **lógico**: el producto deja de verse pero su historial se conserva.
 
 ### 6. Imprimir etiquetas de precio (botón **+** → *Generar una nueva etiqueta*)

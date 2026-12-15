@@ -60,19 +60,19 @@ Quién implementa cada ruta: auth → [`modules/auth/routes.ts`](../backend/src/
 
 | Ruta | Descripción |
 |---|---|
-| `GET /categories` | Lista de categorías en orden de creación: `{items: [{id, nombre, pesable}]}`. Hoy solo *Fiambres* es `pesable`. |
-| `POST /categories` `{nombre}` | Crea una categoría nueva **por unidad** (201 con `{id, nombre, pesable: false}`). El nombre es texto de hasta 40 caracteres, sin caracteres de control ni inicio de fórmula. 409 `DUPLICATE_CATEGORY` si ya existe (se compara sin tildes ni mayúsculas). La categoría queda disponible al instante para cargar productos y en la planilla de carga masiva. |
+| `GET /categories` | Lista de categorías en orden de creación: `{items: [{id, nombre, tramos}]}`. `tramos: true` significa que los productos **pesables** de esa categoría se cobran por tramos de 100 g / 250 g (hoy solo *Fiambres*); en las demás, el precio de un pesable es por kilo. |
+| `POST /categories` `{nombre}` | Crea una categoría nueva (201 con `{id, nombre, tramos: false}`: sus pesables se cobran por kilo). El nombre es texto de hasta 40 caracteres, sin caracteres de control ni inicio de fórmula. 409 `DUPLICATE_CATEGORY` si ya existe (se compara sin tildes ni mayúsculas). La categoría queda disponible al instante para cargar productos y en la planilla de carga masiva. |
 
 ## Productos
 
-El objeto producto de las respuestas: `{codigo, nombre, marca, descripcion, categoria, tipo, precio, precio_100g, precio_250g, precio_costo, stock, es_oferta}` (precios `null` cuando no aplican). `categoria` es el nombre de la categoría (`null` solo en productos viejos que todavía no tienen una) y `tipo` (`pesable` / `unitario`) **se deriva de la categoría**: Fiambres es pesable, todas las demás son por unidad. `tipo` ya no se envía. Ver [`modelo-de-datos.md`](modelo-de-datos.md).
+El objeto producto de las respuestas: `{codigo, nombre, marca, descripcion, categoria, tipo, precio, precio_100g, precio_250g, precio_costo, stock, es_oferta}` (precios `null` cuando no aplican). `categoria` es el nombre de la categoría (`null` solo en productos viejos que todavía no tienen una) y `tipo` (`pesable` / `unitario`) **se elige al cargar** y se combina con cualquier categoría. Precios: un unitario usa `precio` (por unidad); un pesable de *Fiambres* usa `precio_100g` + `precio_250g`; un pesable de cualquier otra categoría usa `precio` como **precio por kilo**. Los que no corresponden se rechazan. Ver [`modelo-de-datos.md`](modelo-de-datos.md).
 
 | Ruta | Descripción |
 |---|---|
 | `POST /products` | **Carga manual.** Cuerpo: `nombre, marca, categoria, descripcion?, precio*, precio_costo, cantidad, distribuidor?, es_oferta?, codigo?`. **Sin `codigo`** crea el producto (código autogenerado). **Con `codigo`** actualiza el catálogo del existente y **suma** `cantidad` al stock. Respuesta: `{codigo, accion: "created"\|"stock_added"\|"updated", stock}`. |
 | `GET /products?q=&limit=&offset=` | Listado paginado de activos, ordenado por nombre. `q` busca por nombre (sin tildes/mayúsculas) o por código (prefijo). `limit` 1–200 (50 por defecto). Respuesta: `{items[], total}`; cada ítem trae además `ultimo_ingreso`. |
 | `GET /products/suggest?q=` | Autocompletado: hasta 10 productos; primero los que **empiezan** con el texto. Respuesta `{items[]}`. |
-| `PATCH /products/:codigo` | Edita campos del catálogo (todos opcionales, al menos uno): `nombre, marca, descripcion, categoria, precio, precio_100g, precio_250g, precio_costo, es_oferta` (`descripcion: null` la borra). No cambia `stock` ni `codigo`. Si la nueva categoría cambia la forma de venta (por unidad ↔ Fiambres) hay que enviar los precios que corresponden a ella. Respuesta `{codigo}`. |
+| `PATCH /products/:codigo` | Edita campos del catálogo (todos opcionales, al menos uno): `nombre, marca, descripcion, categoria, tipo, precio, precio_100g, precio_250g, precio_costo, es_oferta` (`descripcion: null` la borra). No cambia `stock` ni `codigo`. Si el cambio de `tipo` o `categoria` cambia la forma del precio (unidad ↔ kilo ↔ tramos de Fiambres) hay que enviar los precios nuevos. Respuesta `{codigo}`. |
 | `PATCH /products/:codigo/stock` `{stock}` | Fija el stock a mano. **Solo pesables** (422 si es unitario). Registra un movimiento de ajuste. |
 | `POST /products/:codigo/reduce-stock` | **Fiambre vendido entero:** baja 1 pieza del stock y la registra (movimiento `whole_unit`). **Solo pesables** (422 `REDUCE_STOCK_NOT_ALLOWED` si es unitario, 422 `NO_STOCK` si el stock es 0). Respuesta `{codigo, stock}`. |
 | `DELETE /products` `{codes: [...]}` | Borrado lógico de 1 a 500 códigos. Respuesta `{deleted[], warnings[]}`: los códigos inexistentes no fallan, vuelven en `warnings`. |

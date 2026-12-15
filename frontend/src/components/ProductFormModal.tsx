@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import {
   adjustStock, editProduct, loadProduct, notifyProductsChanged,
-  type Producto, type ProductoInput,
+  type Producto, type ProductoInput, type Tipo,
 } from '../api/products'
 import { useCategories } from '../hooks/useCategories'
 import { useProductSuggestions } from '../hooks/useProductSuggestions'
@@ -16,7 +16,7 @@ interface Props {
 }
 
 const EMPTY_FORM: ProductoInput = {
-  nombre: '', marca: '', categoria: '', descripcion: '', precio: '', precio_100g: '', precio_250g: '',
+  nombre: '', marca: '', categoria: '', tipo: 'unitario', descripcion: '', precio: '', precio_100g: '', precio_250g: '',
   precio_costo: '', cantidad: '', distribuidor: '', es_oferta: false,
 }
 
@@ -25,14 +25,15 @@ const asText = (n: number | null | undefined) => (n === null || n === undefined 
 /** Precarga el formulario con los datos de un producto (cantidad y distribuidor quedan vacíos: son del nuevo ingreso). */
 function formFromProduct(p: Producto): ProductoInput {
   return {
-    nombre: p.nombre, marca: p.marca, categoria: p.categoria ?? '', descripcion: p.descripcion ?? '', precio: asText(p.precio),
+    nombre: p.nombre, marca: p.marca, categoria: p.categoria ?? '', tipo: p.tipo, descripcion: p.descripcion ?? '', precio: asText(p.precio),
     precio_100g: asText(p.precio_100g), precio_250g: asText(p.precio_250g), precio_costo: asText(p.precio_costo), cantidad: '', distribuidor: '', es_oferta: p.es_oferta,
   }
 }
 
 /**
- * El tipo de venta no se elige: lo define la categoría. Fiambres se vende por peso (precio por 100 gr y 250 gr);
- * todas las demás categorías, por unidad. Se puede agregar una categoría nueva desde el mismo formulario.
+ * El tipo (unitario / pesable) se elige aparte y se combina con cualquier categoría. Precio: unitario → por unidad;
+ * pesable de Fiambres → por 100 gr y 250 gr; pesable de cualquier otra categoría → por kilo.
+ * Se puede agregar una categoría nueva desde el mismo formulario.
  *
  * Formulario de producto, en tres modos:
  *  - carga nueva (sin `producto`): crea un producto;
@@ -56,7 +57,9 @@ export default function ProductFormModal({ producto, onClose }: Props) {
   const [newCategoryError, setNewCategoryError] = useState('')
   const [addingCategory, setAddingCategory] = useState(false)
   const selectedCategory = categorias.find((c) => c.nombre === form.categoria)
-  const isWeighed = selectedCategory?.pesable === true
+  const isWeighable = form.tipo === 'pesable'
+  /** Pesable de una categoría por tramos (Fiambres): precio por 100 gr y 250 gr. */
+  const usesTiers = isWeighable && selectedCategory?.tramos === true
 
   function setField<K extends keyof ProductoInput>(key: K, value: ProductoInput[K]) {
     setForm((prev) => ({ ...prev, [key]: value }))
@@ -92,12 +95,12 @@ export default function ProductFormModal({ producto, onClose }: Props) {
   /** Guarda los cambios de un producto existente (y el stock si es pesable y cambió). */
   async function saveEdit(original: Producto) {
     await editProduct(original.codigo, {
-      nombre: form.nombre, marca: form.marca, categoria: form.categoria, descripcion: form.descripcion?.trim() ? form.descripcion : null,
+      nombre: form.nombre, marca: form.marca, categoria: form.categoria, tipo: form.tipo, descripcion: form.descripcion?.trim() ? form.descripcion : null,
       precio_costo: form.precio_costo, es_oferta: form.es_oferta,
-      ...(isWeighed ? { precio_100g: form.precio_100g, precio_250g: form.precio_250g } : { precio: form.precio }),
+      ...(usesTiers ? { precio_100g: form.precio_100g, precio_250g: form.precio_250g } : { precio: form.precio }),
     })
     const newStock = Number(pesableStock)
-    if (original.tipo === 'pesable' && isWeighed && pesableStock !== '' && newStock !== original.stock) {
+    if (original.tipo === 'pesable' && isWeighable && pesableStock !== '' && newStock !== original.stock) {
       await adjustStock(original.codigo, newStock)
     }
     notifyProductsChanged()
@@ -107,7 +110,7 @@ export default function ProductFormModal({ producto, onClose }: Props) {
   /** Crea el producto o suma stock al existente elegido, y deja el formulario listo para otra carga. */
   async function saveLoad() {
     const result = await loadProduct(
-      { ...form, ...(isWeighed ? { precio: '' } : { precio_100g: '', precio_250g: '' }) },
+      { ...form, ...(usesTiers ? { precio: '' } : { precio_100g: '', precio_250g: '' }) },
       existing?.codigo,
     )
     notifyProductsChanged()
@@ -149,7 +152,7 @@ export default function ProductFormModal({ producto, onClose }: Props) {
   )
 
   const title = producto ? `Editar producto ${producto.codigo}` : 'Añadir un nuevo producto'
-  const showsStockField = isEditing && producto.tipo === 'pesable' && isWeighed
+  const showsStockField = isEditing && producto.tipo === 'pesable' && isWeighable
 
   return (
     <Modal titulo={title} onClose={onClose}>
@@ -215,6 +218,15 @@ export default function ProductFormModal({ producto, onClose }: Props) {
           </div>
         )}
 
+        <label className={fieldErrors.tipo ? 'campo con-error' : 'campo'}>
+          Tipo
+          <select name="tipo" value={form.tipo} aria-invalid={!!fieldErrors.tipo} onChange={(e) => setField('tipo', e.target.value as Tipo)}>
+            <option value="unitario">Unitario (se vende por unidad)</option>
+            <option value="pesable">Pesable (se vende por peso)</option>
+          </select>
+          {fieldErrors.tipo && <span className="error">{fieldErrors.tipo}</span>}
+        </label>
+
         <label className={fieldErrors.descripcion ? 'campo con-error' : 'campo'}>
           Descripción (opcional)
           <textarea
@@ -226,13 +238,13 @@ export default function ProductFormModal({ producto, onClose }: Props) {
 
         {!selectedCategory ? (
           <p className="apagado">Elegí una categoría para cargar el precio de venta.</p>
-        ) : isWeighed ? (
+        ) : usesTiers ? (
           <div className="fila">
             {textField('precio_100g', 'Precio de venta por 100 gr', { inputMode: 'decimal' })}
             {textField('precio_250g', 'Precio de venta por 250 gr', { inputMode: 'decimal' })}
           </div>
         ) : (
-          textField('precio', 'Precio de venta', { inputMode: 'decimal' })
+          textField('precio', isWeighable ? 'Precio de venta por kilo' : 'Precio de venta', { inputMode: 'decimal' })
         )}
 
         <div className="fila">

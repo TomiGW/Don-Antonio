@@ -11,7 +11,7 @@ const scalar = { type: ['string', 'number', 'boolean', 'null'], maxLength: 200 }
 
 /** Campos del catálogo, comunes a la carga manual y a la edición. */
 const catalogFields = {
-  nombre: scalar, marca: scalar, descripcion: scalar, categoria: scalar, precio: scalar, precio_100g: scalar, precio_250g: scalar,
+  nombre: scalar, marca: scalar, descripcion: scalar, categoria: scalar, tipo: scalar, precio: scalar, precio_100g: scalar, precio_250g: scalar,
   precio_costo: scalar, es_oferta: scalar,
 }
 

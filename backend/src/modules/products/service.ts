@@ -5,7 +5,7 @@
 import type { Db, Queryable } from '../../db/db.js'
 import { isUniqueViolation } from '../../db/errors.js'
 import { badRequest, conflict, invalidField, notFound, unprocessable } from '../../errors.js'
-import { findCategory, indexCategories, kindOf, type CategoryIndex } from '../../domain/categories.js'
+import { findCategory, indexCategories, parseKind, priceShape, type CategoryIndex } from '../../domain/categories.js'
 import { PRODUCT_CODE_RE, validateProductInput, type ProductInput } from '../../domain/validation.js'
 import { audit } from '../common/audit.js'
 import { listCategories } from '../categories/repo.js'
@@ -104,8 +104,8 @@ const PRICE_FIELDS = ['precio', 'precio_100g', 'precio_250g']
 
 /**
  * Edita los datos del catálogo (no toca stock ni código). Los campos no enviados conservan su valor.
- * Si la nueva categoría cambia la forma de venta (por unidad ↔ por peso), se descartan los precios viejos:
- * hay que enviar los que corresponden a la nueva categoría.
+ * Si cambia el tipo (unitario ↔ pesable) o la forma de cobrar (por tramos ↔ precio único), se descartan los
+ * precios viejos —un precio por unidad no es lo mismo que uno por kilo—: hay que enviar los que corresponden.
  */
 export async function editProduct(db: Db, actor: string, codigo: string, changes: Record<string, unknown>) {
   return translateDuplicate(() => db.tx(async (q) => {
@@ -115,10 +115,14 @@ export async function editProduct(db: Db, actor: string, codigo: string, changes
     const categories = await loadCategories(q)
     const current: Record<string, unknown> = { ...repo.toDto(existing), cantidad: 0 }
     delete current.stock
-    const newCategory = findCategory(categories, changes.categoria)
-    if (newCategory && kindOf(newCategory) !== existing.kind) for (const field of PRICE_FIELDS) delete current[field]
+    const merged = { ...current, ...changes }
+    const newKind = parseKind(merged.tipo)
+    const newShape = priceShape(newKind, findCategory(categories, merged.categoria))
+    const oldShape = existing.price_100g !== null ? 'tiers' : 'single'
+    const pricesChangedMeaning = (newKind !== null && newKind !== existing.kind) || (newShape !== null && newShape !== oldShape)
+    if (pricesChangedMeaning) for (const field of PRICE_FIELDS) if (!(field in changes)) delete merged[field]
 
-    const input = validatedOrThrow({ ...current, ...changes }, categories)
+    const input = validatedOrThrow(merged, categories)
     await repo.updateProductAddStock(q, existing.id, input) // cantidad = 0: no cambia el stock
     await audit(q, actor, 'product.edit', { codigo, campos: Object.keys(changes) })
     return { codigo }
@@ -144,7 +148,7 @@ export async function adjustStock(db: Db, actor: string, codigo: string, newStoc
 }
 
 /**
- * "Reducir stock" de un Fiambre: se vendió una pieza entera (las ventas de fiambres son por peso y no descuentan stock).
+ * "Reducir stock" de un pesable (p. ej. un fiambre): se vendió una pieza entera (las ventas por peso no descuentan stock).
  * Baja 1 unidad y queda como movimiento `whole_unit` en el libro. Solo pesables y con stock disponible.
  */
 export async function reduceWholeUnit(db: Db, actor: string, codigo: string) {
@@ -152,7 +156,7 @@ export async function reduceWholeUnit(db: Db, actor: string, codigo: string) {
     const product = await repo.findActiveForUpdate(q, codigo)
     if (!product) throw notFound(`El producto '${codigo}' no existe.`)
     if (product.kind !== 'pesable') {
-      throw unprocessable('REDUCE_STOCK_NOT_ALLOWED', 'Reducir stock solo está disponible para productos pesables (fiambres).')
+      throw unprocessable('REDUCE_STOCK_NOT_ALLOWED', 'Reducir stock solo está disponible para productos pesables.')
     }
     if (product.stock <= 0) throw unprocessable('NO_STOCK', 'No hay stock disponible para reducir.')
     await repo.insertEntry(q, { productId: product.id, distributorId: null, delta: -1, unitCost: product.cost_price, source: 'whole_unit' })

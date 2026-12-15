@@ -16,8 +16,8 @@ describe('etiquetas', () => {
     printer.jobs.length = 0
     printer.fail = false
     const mk = async (p: object) => (await app.inject({ method: 'POST', url: '/api/v1/products', headers: auth, payload: p as never })).json().codigo as string
-    unitario = await mk({ nombre: 'Queso cremoso', marca: 'X', categoria: 'Lacteos', precio: 1500, precio_costo: 900, cantidad: 5 })
-    pesable = await mk({ nombre: 'Jamón cocido', marca: 'Y', categoria: 'Fiambres', precio_100g: 800, precio_250g: 1900, precio_costo: 500, cantidad: 3 })
+    unitario = await mk({ nombre: 'Queso cremoso', marca: 'X', categoria: 'Lacteos', tipo: 'unitario', precio: 1500, precio_costo: 900, cantidad: 5 })
+    pesable = await mk({ nombre: 'Jamón cocido', marca: 'Y', categoria: 'Fiambres', tipo: 'pesable', precio_100g: 800, precio_250g: 1900, precio_costo: 500, cantidad: 3 })
   })
 
   const post = (url: string, payload: unknown, headers = auth) => app.inject({ method: 'POST', url: `/api/v1/labels${url}`, payload: payload as never, headers })
@@ -45,6 +45,14 @@ describe('etiquetas', () => {
     expect(r350).toMatchObject({ precio: 2660, precio_kg: 7600 })
     expect(printer.jobs).toHaveLength(2)
     expect(printer.jobs[1]!.toString('latin1')).toContain('Peso: 350 g')
+  })
+
+  it('imprime un pesable que no es de Fiambres con su precio por kilo (proporcional al peso, sin tramos)', async () => {
+    const pan = (await app.inject({ method: 'POST', url: '/api/v1/products', headers: auth,
+      payload: { nombre: 'Pan de campo', marca: 'Sol', categoria: 'Veganos', tipo: 'pesable', precio: 4500, precio_costo: 2000, cantidad: 4 } as never })).json().codigo
+    expect((await post('', { codigo: pan })).statusCode).toBe(400) // el peso es obligatorio
+    const r = (await post('', { codigo: pan, peso_g: 350 })).json()
+    expect(r).toMatchObject({ precio: 1575, precio_kg: 4500, peso_g: 350 })
   })
 
   it('busca por nombre (sin tildes ni mayúsculas) cuando no hay código', async () => {

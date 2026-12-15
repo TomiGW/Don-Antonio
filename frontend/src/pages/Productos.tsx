@@ -9,11 +9,11 @@ import { formatDateTime, formatMoney } from '../utils/format'
 /** Productos por página. */
 const PAGE_SIZE = 24
 
-/** Precio para mostrar: por unidad, o por 100 g y 250 g en los pesables. */
+/** Precio para mostrar: por unidad; por 100 g y 250 g en los pesables con tramos (Fiambres); por kilo en los demás pesables. */
 const priceLabel = (p: Producto) =>
-  p.tipo === 'pesable'
-    ? `${formatMoney(p.precio_100g ?? 0)} / 100 gr · ${formatMoney(p.precio_250g ?? 0)} / 250 gr`
-    : formatMoney(p.precio ?? 0)
+  p.precio_100g !== null
+    ? `${formatMoney(p.precio_100g)} / 100 gr · ${formatMoney(p.precio_250g ?? 0)} / 250 gr`
+    : p.tipo === 'pesable' ? `${formatMoney(p.precio ?? 0)} / kg` : formatMoney(p.precio ?? 0)
 
 /**
  * Catálogo de productos: grilla paginada con búsqueda por nombre/código, edición, y eliminación
@@ -157,6 +157,7 @@ export default function Productos() {
               <dl>
                 <div><dt>Stock</dt><dd>{p.stock}</dd></div>
                 <div><dt>Categoría</dt><dd>{p.categoria ?? 'Sin categoría'}</dd></div>
+                <div><dt>Tipo</dt><dd>{p.tipo === 'pesable' ? 'Pesable' : 'Unitario'}</dd></div>
                 <div><dt>Último ingreso</dt><dd>{p.ultimo_ingreso ? formatDateTime(p.ultimo_ingreso) : '—'}</dd></div>
               </dl>
               {!seleccionando && (

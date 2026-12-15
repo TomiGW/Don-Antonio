@@ -4,12 +4,12 @@ import type { Category } from '../domain/categories.js'
 const GREEN = 'FF356854'
 const STRIPE = 'FFF6F8F9'
 const WHITE = 'FFFFFFFF'
-const HEADERS = ['codigo', 'nombre', 'marca', 'categoria', 'descripcion', 'precio', 'precio_100g', 'precio_250g', 'costo', 'cantidad', 'distribuidor', 'es_oferta']
-const WIDTHS = [16, 22, 18, 18, 30, 16, 21, 21, 22, 18, 21, 19]
+const HEADERS = ['codigo', 'nombre', 'marca', 'categoria', 'tipo', 'descripcion', 'precio', 'precio_100g', 'precio_250g', 'costo', 'cantidad', 'distribuidor', 'es_oferta']
+const WIDTHS = [16, 22, 18, 18, 14, 30, 16, 21, 21, 22, 18, 21, 19]
 /** Posición (1-based) de cada columna en la hoja (mismo orden que HEADERS). */
 const COL = {
-  codigo: 1, nombre: 2, marca: 3, categoria: 4, descripcion: 5, precio: 6, precio_100g: 7, precio_250g: 8,
-  costo: 9, cantidad: 10, distribuidor: 11, es_oferta: 12,
+  codigo: 1, nombre: 2, marca: 3, categoria: 4, tipo: 5, descripcion: 6, precio: 7, precio_100g: 8, precio_250g: 9,
+  costo: 10, cantidad: 11, distribuidor: 12, es_oferta: 13,
 } as const
 /** Filas con validación de datos (la planilla trae precargadas solo las primeras). */
 const LAST_ROW = 1000
@@ -44,7 +44,7 @@ export async function buildTemplate(categories: Category[]): Promise<Buffer> {
   })
 
   // Tipos de dato: texto para codigo/nombre/marca/categoria/descripcion/distribuidor, número para precios y cantidad.
-  const TEXT_COLS = [COL.codigo, COL.nombre, COL.marca, COL.categoria, COL.descripcion, COL.distribuidor]
+  const TEXT_COLS = [COL.codigo, COL.nombre, COL.marca, COL.categoria, COL.tipo, COL.descripcion, COL.distribuidor]
   for (let r = 2; r <= LAST_ROW; r++) {
     for (const c of TEXT_COLS) ws.getCell(r, c).numFmt = '@'
     for (let c = COL.precio; c <= COL.costo; c++) ws.getCell(r, c).numFmt = '#,##0.00'
@@ -73,6 +73,10 @@ export async function buildTemplate(categories: Category[]): Promise<Buffer> {
       type: 'list', allowBlank: true, formulae: [categoryRange],
       showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Categoría', error: 'Elegí una categoría de la lista.',
     }
+    ws.getCell(r, COL.tipo).dataValidation = {
+      type: 'list', allowBlank: true, formulae: ['"Pesable,Unitario"'],
+      showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Tipo', error: 'Elegí "Pesable" o "Unitario".',
+    }
     for (let c = COL.precio; c <= COL.costo; c++) {
       ws.getCell(r, c).dataValidation = {
         type: 'decimal', operator: 'greaterThanOrEqual', allowBlank: true, formulae: [0],
@@ -89,19 +93,22 @@ export async function buildTemplate(categories: Category[]): Promise<Buffer> {
     }
   }
 
-  const weighable = categories.filter((c) => c.pesable).map((c) => c.nombre).join(', ')
+  const tiered = categories.filter((c) => c.tramos).map((c) => c.nombre).join(', ') || 'Fiambres'
   const help = wb.addWorksheet('Instrucciones')
   const lines = [
     'Completá una fila por producto en la hoja "Productos" (no borres ni renombres los encabezados).',
     'codigo: opcional (letras, números, punto, guion). Con código: si ya existe en el sistema se modifica ese producto (se actualizan sus datos y se SUMA la cantidad al stock); si no existe se crea con ese código.',
     'Sin código: si el nombre y la marca ya existen se modifica ese producto (el sistema te avisa su código); si no existen se crea uno nuevo con un código generado.',
     'categoria: obligatoria. Se elige de la lista desplegable (las categorías nuevas del sistema aparecen al descargar la planilla otra vez). descripcion: opcional.',
-    `La categoría define cómo se vende el producto: los de ${weighable || 'las categorías pesables'} se venden por peso (completá precio_100g y precio_250g); los de todas las demás categorías se venden por unidad (completá precio).`,
-    'Si se completan precios que no corresponden a la categoría, se ignoran: en una categoría por peso se descarta "precio"; en una categoría por unidad se descartan "precio_100g" y "precio_250g".',
-    'costo: obligatorio. cantidad: número entero natural (0 incluido). En los productos por peso es la cantidad de piezas/unidades en stock.',
+    'tipo: obligatorio, "Pesable" o "Unitario" (lista desplegable). Cualquier categoría puede tener productos pesables y unitarios.',
+    'precio: sirve para los unitarios (precio por unidad) y para los pesables (precio por KILO).',
+    `Excepción: los pesables de ${tiered} no usan "precio": completá precio_100g y precio_250g (precio cada 100 g y cada 250 g).`,
+    'Si se completan precios que no corresponden, se ignoran: en un pesable de ' + tiered + ' se descarta "precio"; en todos los demás casos se descartan "precio_100g" y "precio_250g".',
+    'costo: obligatorio. cantidad: número entero natural (0 incluido). En los pesables es la cantidad de piezas/unidades en stock.',
     'distribuidor y es_oferta (TRUE/FALSE) son opcionales.',
-    'Ejemplo por unidad: P100 | Queso cremoso | La Serenísima | Lacteos | Queso para untar 300 g | 1500 | | | 900 | 10 | Distribuidora Sur | FALSE',
-    'Ejemplo por peso: P200 | Jamón cocido | Paladini | Fiambres | Jamón cocido natural | | 800 | 1900 | 5000 | 3 | Distribuidora Norte | FALSE',
+    'Ejemplo unitario: P100 | Queso cremoso | La Serenísima | Lacteos | Unitario | Queso para untar 300 g | 1500 | | | 900 | 10 | Distribuidora Sur | FALSE',
+    'Ejemplo fiambre pesable (por tramos): P200 | Jamón cocido | Paladini | Fiambres | Pesable | Jamón cocido natural | | 800 | 1900 | 5000 | 3 | Distribuidora Norte | FALSE',
+    'Ejemplo pesable por kilo: P300 | Pan de campo | Panadería Sol | Panificados | Pesable | Pan artesanal | 4500 | | | 2500 | 8 | Distribuidora Norte | FALSE',
   ]
   lines.forEach((l) => help.addRow([l]))
   help.getColumn(1).width = 140
