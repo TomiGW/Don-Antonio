@@ -1,4 +1,4 @@
-/** Reglas de negocio de las categorías: listado y alta de categorías nuevas (siempre por unidad). */
+/** Reglas de negocio de las categorías: listado y alta de categorías nuevas (sin precio por tramos: los pesables se cobran por kilo). */
 import type { Db } from '../../db/db.js'
 import { isUniqueViolation } from '../../db/errors.js'
 import { conflict, invalidField, missingField } from '../../errors.js'

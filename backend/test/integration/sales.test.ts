@@ -6,10 +6,10 @@ import { buildAuthedApp } from '../helpers/auth.js'
 import { resetDb } from '../helpers/reset.js'
 
 const unit = (o: Record<string, unknown> = {}) => ({
-  nombre: 'Queso cremoso', marca: 'La Serenísima', categoria: 'Lacteos', precio: 1500, precio_costo: 900, cantidad: 10, ...o,
+  nombre: 'Queso cremoso', marca: 'La Serenísima', categoria: 'Lacteos', tipo: 'unitario', precio: 1500, precio_costo: 900, cantidad: 10, ...o,
 })
 const peso = (o: Record<string, unknown> = {}) => ({
-  nombre: 'Jamón cocido', marca: 'Paladini', categoria: 'Fiambres', precio_100g: 800, precio_250g: 1900, precio_costo: 5000, cantidad: 3, ...o,
+  nombre: 'Jamón cocido', marca: 'Paladini', categoria: 'Fiambres', tipo: 'pesable', precio_100g: 800, precio_250g: 1900, precio_costo: 5000, cantidad: 3, ...o,
 })
 
 describe('ventas', () => {
@@ -51,6 +51,15 @@ describe('ventas', () => {
       await call('PATCH', `/api/v1/products/${code}`, { precio: 9999 })
       const list = (await call('GET', '/api/v1/sales')).json()
       expect(list.items[0]).toMatchObject({ id, total: 1500 })
+    })
+
+    it('un pesable que no es fiambre se cobra con su precio por kilo y tampoco descuenta stock', async () => {
+      const pan = await load(unit({ nombre: 'Pan de campo', categoria: 'Veganos', tipo: 'pesable', precio: 4500 }))
+      const res = await sell({ items: [{ codigo: pan, cantidad: 400 }], forma_pago: 'transferencia' })
+      expect(res.statusCode).toBe(200)
+      expect(res.json().items[0]).toMatchObject({ tipo: 'pesable', cantidad: 400, subtotal: 1800 })
+      expect(res.json().total).toBe(1800)
+      expect(await stockOf(pan)).toBe(10)
     })
 
     it('venta mixta: el fiambre se vende en gramos con el precio por tramo y no descuenta stock', async () => {

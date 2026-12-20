@@ -42,6 +42,7 @@ Validación de entrada estricta: Ajv con `removeAdditional:false`, `coerceTypes:
 - **`migrate-cli.ts`**: `npm run migrate` aplica las pendientes sin levantar la API.
 - **`migrations/001_init.sql`**: tablas, tipos (`product_kind`, `stock_source`, `batch_status`), secuencia de códigos e índices. Explicado en [`../modelo-de-datos.md`](../modelo-de-datos.md).
 - **`migrations/002_categories.sql`**: tabla `categories` con las 6 categorías iniciales, y `products.description` y `products.category_id`. Los productos pesables existentes pasan a *Fiambres*; los unitarios quedan sin categoría hasta que se editen.
+- **`migrations/004_weight_pricing.sql`**: `categories.is_weighable` pasa a `tiered_pricing` (los pesables de esa categoría se cobran por tramos) y la restricción `products_prices_match_kind` ahora admite un pesable con `price_unit` (precio por kilo). Los datos existentes no cambian.
 
 ## `modules/common/audit.ts`
 `audit(q, actor, action, detail)` inserta una fila en `audit_log`. Se llama con el `q` de la transacción en curso para que el registro y el cambio se confirmen (o deshagan) juntos.

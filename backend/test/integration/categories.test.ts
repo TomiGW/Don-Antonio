@@ -19,9 +19,9 @@ describe('categorías', () => {
     expect((await create({ nombre: 'X' }, {})).statusCode).toBe(401)
   })
 
-  it('trae las 6 categorías iniciales; solo Fiambres es pesable', async () => {
+  it('trae las 6 categorías iniciales; solo Fiambres cobra sus pesables por tramos de 100/250 g', async () => {
     const { items } = (await list()).json()
-    expect(items.map((c: any) => [c.nombre, c.pesable])).toEqual([
+    expect(items.map((c: any) => [c.nombre, c.tramos])).toEqual([
       ['Fiambres', true], ['Lacteos', false], ['Pastas', false], ['Conservar', false], ['Bebidas', false], ['Veganos', false],
     ])
   })
@@ -29,13 +29,13 @@ describe('categorías', () => {
   it('crea una categoría nueva por unidad, la lista al final y deja registro de auditoría', async () => {
     const res = await create({ nombre: '  Limpieza ' })
     expect(res.statusCode).toBe(201)
-    expect(res.json()).toMatchObject({ nombre: 'Limpieza', pesable: false })
+    expect(res.json()).toMatchObject({ nombre: 'Limpieza', tramos: false })
     expect(await names()).toEqual(['Fiambres', 'Lacteos', 'Pastas', 'Conservar', 'Bebidas', 'Veganos', 'Limpieza'])
     expect((await db.query(`SELECT detail FROM audit_log WHERE action='category.create'`)).rows[0].detail).toEqual({ categoria: 'Limpieza' })
   })
 
-  it('una categoría nueva no puede ser pesable: el campo no se acepta', async () => {
-    expect((await create({ nombre: 'Granel', pesable: true })).statusCode).toBe(400)
+  it('una categoría nueva no cobra por tramos: el campo no se acepta', async () => {
+    expect((await create({ nombre: 'Granel', tramos: true })).statusCode).toBe(400)
   })
 
   it('el nombre no puede repetirse (sin importar tildes ni mayúsculas) ⇒ 409', async () => {
@@ -58,10 +58,21 @@ describe('categorías', () => {
     expect(await names()).toHaveLength(6)
   })
 
+  it('una categoría nueva admite productos unitarios y pesables (estos últimos con precio por kilo)', async () => {
+    await create({ nombre: 'Panificados' })
+    const load = (p: Record<string, unknown>) => app.inject({ method: 'POST', url: '/api/v1/products', headers: auth,
+      payload: { marca: 'Sol', categoria: 'panificados', precio_costo: 500, cantidad: 4, ...p } as any })
+    expect((await load({ nombre: 'Pan de campo', tipo: 'pesable', precio: 4500 })).statusCode).toBe(200)
+    expect((await load({ nombre: 'Prepizza', tipo: 'unitario', precio: 1200 })).statusCode).toBe(200)
+    const items = (await app.inject({ method: 'GET', url: '/api/v1/products', headers: auth })).json().items
+    expect(items.map((i: any) => [i.nombre, i.categoria, i.tipo, i.precio, i.precio_100g])).toEqual([
+      ['Pan de campo', 'Panificados', 'pesable', 4500, null], ['Prepizza', 'Panificados', 'unitario', 1200, null]])
+  })
+
   it('un producto se puede cargar en una categoría nueva y se vende por unidad', async () => {
     await create({ nombre: 'Limpieza' })
     const res = await app.inject({ method: 'POST', url: '/api/v1/products', headers: auth,
-      payload: { nombre: 'Lavandina', marca: 'Ayudín', categoria: 'limpieza', descripcion: '1 L', precio: 800, precio_costo: 500, cantidad: 4 } })
+      payload: { nombre: 'Lavandina', marca: 'Ayudín', categoria: 'limpieza', tipo: 'unitario', descripcion: '1 L', precio: 800, precio_costo: 500, cantidad: 4 } })
     expect(res.statusCode).toBe(200)
     const items = (await app.inject({ method: 'GET', url: '/api/v1/products', headers: auth })).json().items
     expect(items[0]).toMatchObject({ nombre: 'Lavandina', categoria: 'Limpieza', descripcion: '1 L', tipo: 'unitario', precio: 800 })

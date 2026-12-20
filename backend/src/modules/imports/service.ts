@@ -15,7 +15,7 @@ import { isUniqueViolation } from '../../db/errors.js'
 import type { Config } from '../../config.js'
 import { AppError, conflict, notFound } from '../../errors.js'
 import { classifyRows, type Classification } from '../../domain/classify.js'
-import { findCategory, indexCategories, type CategoryIndex } from '../../domain/categories.js'
+import { findCategory, indexCategories, parseKind, priceShape, type CategoryIndex } from '../../domain/categories.js'
 import { normalizeKey } from '../../domain/normalize.js'
 import { validateProductInput, type ProductInput } from '../../domain/validation.js'
 import { ExcelError, parseProductsFile, type ParsedRow } from '../../excel/parse.js'
@@ -53,15 +53,14 @@ function throwAsAppError(e: unknown): never {
 // ───────────────────────────── Paso 1: dry-run ─────────────────────────────
 
 /**
- * Según la categoría, se descartan los precios que no corresponden (si se cargaron por error):
- * categoría pesable (Fiambres) → se ignora `precio`; categoría por unidad → se ignoran `precio_100g` y `precio_250g`.
- * Con una categoría inexistente no se descarta nada: la fila falla igual por la categoría.
+ * Según el tipo y la categoría, se descartan los precios que no corresponden (si se cargaron por error):
+ * pesable de Fiambres (por tramos) → se ignora `precio`; cualquier otro (unitario, o pesable por kilo) → se ignoran
+ * `precio_100g` y `precio_250g`. Si el tipo o la categoría son inválidos no se descarta nada: la fila falla igual por eso.
  */
 function dropIrrelevantPrices(raw: Record<string, unknown>, categories: CategoryIndex) {
-  const category = findCategory(categories, raw.categoria)
-  if (!category) return
-  if (category.pesable) raw.precio = null
-  else { raw.precio_100g = null; raw.precio_250g = null }
+  const shape = priceShape(parseKind(raw.tipo), findCategory(categories, raw.categoria))
+  if (shape === 'tiers') raw.precio = null
+  else if (shape === 'single') { raw.precio_100g = null; raw.precio_250g = null }
 }
 
 /** 1) Valida el formato de cada dato, fila por fila. */

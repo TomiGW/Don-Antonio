@@ -5,9 +5,9 @@
  * (precios como string con 2 decimales, código en mayúsculas, categoría con su nombre oficial) o la lista de
  * errores por campo con los mensajes del documento de requisitos.
  *
- * El tipo de venta (pesable / unitario) no se carga: lo define la categoría elegida.
+ * El tipo (pesable / unitario) se elige junto con la categoría. Qué precios se piden depende de ambos (ver `priceShape`).
  */
-import { findCategory, kindOf, type Category, type CategoryIndex } from './categories.js'
+import { findCategory, parseKind, priceShape, type Category, type CategoryIndex, type Kind } from './categories.js'
 import { normalizeKey } from './normalize.js'
 
 export type FieldCode = 'MISSING' | 'INVALID'
@@ -27,13 +27,12 @@ export interface ProductInput {
   /** Nombre oficial de la categoría (lo cargado puede venir con otra capitalización o sin tildes). */
   categoria: string
   categoria_id: number
-  /** Derivado de la categoría: pesable si la categoría es pesable (Fiambres), unitario en las demás. */
-  tipo: 'pesable' | 'unitario'
-  /** Precio por unidad (solo unitarios). */
+  tipo: Kind
+  /** Precio por unidad (unitarios) o por kilo (pesables de una categoría sin tramos). */
   precio: string | null
-  /** Precio cada 100 g (solo pesables). */
+  /** Precio cada 100 g (solo pesables de una categoría por tramos, hoy Fiambres). */
   precio_100g: string | null
-  /** Precio cada 250 g (solo pesables). */
+  /** Precio cada 250 g (ídem). */
   precio_250g: string | null
   precio_costo: string
   /** Unidades que ingresan (se suman al stock). */
@@ -120,8 +119,9 @@ function parseBoolean(value: unknown): boolean | null {
 /**
  * Valida y normaliza los datos crudos de un producto.
  *
- * Reglas por categoría: en una categoría por unidad se exige `precio` y se rechazan `precio_100g/250g`;
- * en una pesable (Fiambres) se exigen `precio_100g` y `precio_250g` y se rechaza `precio`.
+ * Reglas de precio (según tipo y categoría): un unitario exige `precio` (por unidad); un pesable de una categoría
+ * por tramos (Fiambres) exige `precio_100g` y `precio_250g`; un pesable de cualquier otra categoría exige `precio`
+ * (por kilo). Los precios que no corresponden se rechazan.
  * @param categories categorías existentes: la cargada tiene que ser una de ellas.
  * @param opts.requireCode exige que venga `codigo` (no se usa hoy: el código es opcional en todos los flujos).
  */
@@ -156,9 +156,15 @@ export function validateProductInput(
     category = findCategory(categories, raw.categoria)
     if (!category) collector.invalid('categoria')
   }
-  const tipo = category ? kindOf(category) : null
 
-  /** Precio de un campo: `required` = obligatorio; `forbidden` = no corresponde a la categoría (si viene cargado es error). */
+  let tipo: Kind | null = null
+  if (isBlank(raw.tipo)) collector.missing('tipo')
+  else {
+    tipo = parseKind(raw.tipo)
+    if (!tipo) collector.invalid('tipo')
+  }
+
+  /** Precio de un campo: `required` = obligatorio; `forbidden` = no corresponde a este producto (si viene cargado es error). */
   const priceField = (field: string, mode: 'required' | 'forbidden'): string | null => {
     const value = raw[field]
     if (isBlank(value)) { if (mode === 'required') collector.missing(field); return null }
@@ -168,11 +174,12 @@ export function validateProductInput(
     return price
   }
   let precio: string | null = null, precio100g: string | null = null, precio250g: string | null = null
-  if (tipo === 'unitario') {
+  const shape = priceShape(tipo, category)
+  if (shape === 'single') {
     precio = priceField('precio', 'required')
     precio100g = priceField('precio_100g', 'forbidden')
     precio250g = priceField('precio_250g', 'forbidden')
-  } else if (tipo === 'pesable') {
+  } else if (shape === 'tiers') {
     precio = priceField('precio', 'forbidden')
     precio100g = priceField('precio_100g', 'required')
     precio250g = priceField('precio_250g', 'required')

@@ -10,8 +10,8 @@ export interface Producto {
   descripcion: string | null
   /** null en productos viejos que todavía no tienen categoría. */
   categoria: string | null
-  /** Derivado de la categoría: pesable si es Fiambres, unitario en las demás. */
   tipo: Tipo
+  /** Precio por unidad (unitario) o por kilo (pesable que no es de Fiambres). */
   precio: number | null
   precio_100g: number | null
   precio_250g: number | null
@@ -25,8 +25,10 @@ export interface Producto {
 export interface ProductoInput {
   nombre: string
   marca: string
-  /** Nombre de una categoría existente; ella define si el producto es pesable o por unidad. */
+  /** Nombre de una categoría existente. */
   categoria: string
+  /** Se combina con cualquier categoría. */
+  tipo: Tipo
   descripcion?: string
   precio?: string
   precio_100g?: string

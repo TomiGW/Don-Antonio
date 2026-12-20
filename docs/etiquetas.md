@@ -19,6 +19,9 @@ Botón "+" → **Generar una nueva etiqueta** (pop up). Campos editables: códig
 Debe venir `codigo` o `nombre` (por nombre exacto sin tildes/mayúsculas; si hay más de uno → 422 `AMBIGUOUS_PRODUCT`).
 
 ### Cálculo (pesables)
+Pesable que **no** es de Fiambres: `precio` es el precio por kilo ⇒ valor = `precio × peso / 1000` y precio por kg = `precio`.
+
+Pesable de Fiambres (por tramos):
 - peso < 250 g → `precio_100g / 100 × peso`
 - peso ≥ 250 g → `precio_250g / 250 × peso`
 - precio por kg = `precio_100g × 10` o `precio_250g × 4` según el tramo aplicado.

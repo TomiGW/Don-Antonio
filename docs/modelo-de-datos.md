@@ -21,16 +21,16 @@ El **administrador** no es una tabla: usuario y hash de clave vienen de variable
 
 ## Categoría (`categories`)
 
-Agrupa los productos y define **cómo se venden**. Se cargan 6 al crear la base (migración `002_categories.sql`): *Fiambres* (pesable), *Lacteos*, *Pastas*, *Conservar*, *Bebidas* y *Veganos* (por unidad). Se pueden agregar más desde la API/pantalla; nunca se borran.
+Agrupa los productos. Se cargan 6 al crear la base (migración `002_categories.sql`): *Fiambres*, *Lacteos*, *Pastas*, *Conservar*, *Bebidas* y *Veganos*. Se pueden agregar más desde la API/pantalla; nunca se borran.
 
 | Campo API | Columna | Tipo | Descripción y reglas |
 |---|---|---|---|
 | `id` | `id` | entero | Identificador. |
 | `nombre` | `name` | texto | Máx. 40, mismas reglas de texto que `nombre` de producto. |
 | — | `name_key` | texto, único | Nombre normalizado (sin tildes/mayúsculas): "Lácteos" y "lacteos" son la misma categoría (409 `DUPLICATE_CATEGORY`). |
-| `pesable` | `is_weighable` | booleano | `true` = se vende por peso (precio por 100 g y 250 g). Solo Fiambres. Las categorías nuevas son siempre `false`. |
+| `tramos` | `tiered_pricing` | booleano | `true` = los productos **pesables** de la categoría se cobran por tramos (precio por 100 g y por 250 g). Solo Fiambres. Las categorías nuevas son siempre `false` (sus pesables se cobran por kilo). Antes de la migración `004_weight_pricing.sql` la columna se llamaba `is_weighable`. |
 
-**Qué tiene que ver con el producto:** el `tipo` del producto **no se carga, se deriva de su categoría** (`pesable` si la categoría es pesable, `unitario` si no). La columna `products.kind` se sigue guardando (la usan las restricciones de precios y las etiquetas) y el backend la mantiene sincronizada con la categoría.
+**Qué tiene que ver con el producto:** el `tipo` (`products.kind`) **se elige al cargar y es independiente de la categoría**. La categoría solo decide cómo se cobra un pesable: por tramos (`tramos = true`) o por kilo.
 
 ## Producto (`products`)
 
@@ -44,10 +44,10 @@ Un artículo del catálogo. Es lo que se lista, edita, elimina y etiqueta.
 | — | `name_key`, `brand_key` | texto | `nombre`/`marca` **normalizados** (minúsculas, sin tildes, la ñ se conserva, espacios colapsados). Sirven para buscar y para la regla de unicidad. Los mantiene el backend. |
 | `descripcion` | `description` | texto, nulo | Opcional, máx. 500. Mismas reglas de texto que `nombre`. |
 | `categoria` | `category_id` | → `categories`, nulo | Obligatoria al cargar o editar. Se envía el **nombre** (sin importar tildes/mayúsculas). Nulo solo en productos anteriores a las categorías que son por unidad: al editarlos hay que elegir una. |
-| `tipo` | `kind` | `pesable` \| `unitario` | **Derivado de la categoría** (solo lectura en la API). Define qué precios aplican (ver abajo). |
-| `precio` | `price_unit` | dinero, nulo | Precio por unidad. **Solo unitarios.** |
-| `precio_100g` | `price_100g` | dinero, nulo | Precio cada 100 g. **Solo pesables.** Se aplica a pedidos de menos de 250 g. |
-| `precio_250g` | `price_250g` | dinero, nulo | Precio cada 250 g. **Solo pesables.** Se aplica a pedidos de 250 g o más. |
+| `tipo` | `kind` | `pesable` \| `unitario` | Obligatorio al cargar. Se puede combinar con cualquier categoría. Define qué precios aplican (ver abajo). |
+| `precio` | `price_unit` | dinero, nulo | Precio **por unidad** en un unitario, o **por kilo** en un pesable de una categoría sin tramos. No se usa en un pesable de Fiambres. |
+| `precio_100g` | `price_100g` | dinero, nulo | Precio cada 100 g. **Solo pesables de una categoría con tramos (Fiambres).** Se aplica a pedidos de menos de 250 g. |
+| `precio_250g` | `price_250g` | dinero, nulo | Precio cada 250 g. Ídem. Se aplica a pedidos de 250 g o más. |
 | `precio_costo` | `cost_price` | dinero | Costo por unidad. Obligatorio, ≥ 0. |
 | `stock` | `stock` | entero | Unidades disponibles. Siempre igual a la suma de los `delta` de sus ingresos. Solo lo cambian: ingresos (carga manual/masiva) y el ajuste manual de pesables. |
 | `es_oferta` | `is_offer` | booleano | Las ofertas pueden repetir nombre+marca de otro producto. |
@@ -56,7 +56,7 @@ Un artículo del catálogo. Es lo que se lista, edita, elimina y etiqueta.
 | — | `created_at`, `updated_at` | fecha y hora | Auditoría de fila. |
 
 **Reglas (las hace cumplir la base y también el backend):**
-- **Precios según categoría:** por unidad ⇒ solo `precio`; Fiambres (pesable) ⇒ solo `precio_100g` y `precio_250g`. Restricción `products_prices_match_kind`.
+- **Precios según tipo y categoría:** unitario ⇒ solo `precio` (por unidad); pesable de Fiambres ⇒ solo `precio_100g` y `precio_250g`; pesable de otra categoría ⇒ solo `precio` (por kilo). La base solo garantiza la forma (`precio` solo, o los dos tramos y solo si es pesable); cuál corresponde lo valida el backend. Restricción `products_prices_match_kind`.
 - **Unicidad:** no puede haber dos productos **activos y no-oferta** con el mismo `nombre`+`marca` (comparados normalizados). Índice único parcial `products_unique_name_brand`. Al violarla la API responde 409 `DUPLICATE_PRODUCT`.
 - **Dinero:** `NUMERIC(12,2)` en la base (hasta 9.999.999,99); en la API llega como número y en el backend se maneja como texto con 2 decimales para no perder precisión.
 - **Cantidad:** entero entre 0 y 1.000.000.
@@ -144,7 +144,7 @@ Acciones: `product.create`, `product.stock_add`, `product.edit`, `product.stock_
 
 ### Datos de entrada de un producto (`ProductInput`)
 Lo que produce la validación (`domain/validation.ts`) a partir de un formulario o una fila de Excel. Es el mismo objeto en los tres flujos (carga manual, edición, carga masiva).
-`codigo` (nulo = producto nuevo) · `nombre` · `marca` · `descripcion` · `categoria` / `categoria_id` · `tipo` (derivado) · `precio` · `precio_100g` · `precio_250g` · `precio_costo` · `cantidad` (unidades que **ingresan**, no el stock total) · `distribuidor` · `es_oferta`.
+`codigo` (nulo = producto nuevo) · `nombre` · `marca` · `descripcion` · `categoria` / `categoria_id` · `tipo` · `precio` · `precio_100g` · `precio_250g` · `precio_costo` · `cantidad` (unidades que **ingresan**, no el stock total) · `distribuidor` · `es_oferta`.
 
 ### Etiqueta
 Se arma al vuelo, no se guarda: producto + peso (si es pesable) + precio calculado (en centavos) + fecha/hora de impresión. Ver [`etiquetas.md`](etiquetas.md).

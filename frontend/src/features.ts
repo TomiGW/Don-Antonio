@@ -11,7 +11,7 @@ export const FEATURES = {
   /** Panel de Ventas. */
   ventas: true,
   /** Barra buscador global de la parte superior (sin implementacion aun). */
-  busquedaGlobal: true,
+  busquedaGlobal: false,
   /** Panel de Productos + boton "+" (carga, edicion, etiquetas). */
   productos: true,
 } as const

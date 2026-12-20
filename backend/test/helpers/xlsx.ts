@@ -1,7 +1,7 @@
 import ExcelJS from 'exceljs'
 import JSZip from 'jszip'
 
-export const HEADERS = ['codigo', 'nombre', 'marca', 'categoria', 'descripcion', 'precio', 'precio_100g', 'precio_250g', 'precio_costo', 'cantidad', 'distribuidor', 'es_oferta']
+export const HEADERS = ['codigo', 'nombre', 'marca', 'categoria', 'tipo', 'descripcion', 'precio', 'precio_100g', 'precio_250g', 'precio_costo', 'cantidad', 'distribuidor', 'es_oferta']
 
 export type Cell = string | number | boolean | null | undefined | { formula: string; result?: unknown } | Date
 
@@ -15,11 +15,11 @@ export async function buildXlsx(rows: Cell[][], opts: { sheetName?: string; extr
 }
 
 export const unitRow = (codigo: string, o: Partial<Record<(typeof HEADERS)[number], Cell>> = {}): Cell[] => rowFrom({
-  codigo, nombre: `Producto ${codigo}`, marca: 'Marca', categoria: 'Lacteos', descripcion: null, precio: 1000, precio_100g: null, precio_250g: null,
+  codigo, nombre: `Producto ${codigo}`, marca: 'Marca', categoria: 'Lacteos', tipo: 'unitario', descripcion: null, precio: 1000, precio_100g: null, precio_250g: null,
   precio_costo: 600, cantidad: 5, distribuidor: 'Sur', es_oferta: null, ...o,
 })
 export const pesoRow = (codigo: string, o: Partial<Record<(typeof HEADERS)[number], Cell>> = {}): Cell[] => rowFrom({
-  codigo, nombre: `Fiambre ${codigo}`, marca: 'Marca', categoria: 'Fiambres', descripcion: null, precio: null, precio_100g: 800, precio_250g: 1900,
+  codigo, nombre: `Fiambre ${codigo}`, marca: 'Marca', categoria: 'Fiambres', tipo: 'pesable', descripcion: null, precio: null, precio_100g: 800, precio_250g: 1900,
   precio_costo: 5000, cantidad: 2, distribuidor: 'Norte', es_oferta: null, ...o,
 })
 const rowFrom = (o: Record<string, Cell>): Cell[] => HEADERS.map((h) => o[h])

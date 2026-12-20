@@ -3,11 +3,11 @@ import { validateProductInput, missingMsg, invalidMsg } from '../../src/domain/v
 import { SEED_INDEX } from '../helpers/categories.js'
 
 const unitario = {
-  nombre: 'Queso cremoso', marca: 'La Serenísima', categoria: 'Lacteos',
+  nombre: 'Queso cremoso', marca: 'La Serenísima', categoria: 'Lacteos', tipo: 'unitario',
   precio: 1500.5, precio_costo: 900, cantidad: 10,
 }
 const pesable = {
-  nombre: 'Jamón cocido', marca: 'Paladini', categoria: 'Fiambres',
+  nombre: 'Jamón cocido', marca: 'Paladini', categoria: 'Fiambres', tipo: 'pesable',
   precio_100g: 800, precio_250g: 1900, precio_costo: 5000, cantidad: 3,
 }
 const validate = (raw: Record<string, unknown>, opts?: { requireCode?: boolean }) => validateProductInput(raw, SEED_INDEX, opts)
@@ -40,7 +40,7 @@ describe('validateProductInput', () => {
     }
   })
 
-  it.each(['nombre', 'marca', 'categoria', 'precio_costo', 'cantidad'])('exige %s', (f) => {
+  it.each(['nombre', 'marca', 'categoria', 'tipo', 'precio_costo', 'cantidad'])('exige %s', (f) => {
     expect(fields(validate({ ...unitario, [f]: undefined }))).toEqual([f])
     expect(fields(validate({ ...unitario, [f]: '   ' }))).toEqual([f])
   })
@@ -51,18 +51,21 @@ describe('validateProductInput', () => {
     expect(r.ok && r.value).toMatchObject({ categoria: 'Lacteos', categoria_id: 2, tipo: 'unitario' })
   })
 
-  it('el tipo lo define la categoría: Fiambres es pesable y todas las demás son por unidad', () => {
-    const r = validate(pesable)
-    expect(r.ok && r.value).toMatchObject({ categoria: 'Fiambres', tipo: 'pesable' })
-    for (const categoria of ['Lacteos', 'Pastas', 'Conservar', 'Bebidas', 'Veganos']) {
-      const u = validate({ ...unitario, categoria })
-      expect(u.ok && u.value.tipo).toBe('unitario')
-    }
+  it('tipo solo admite pesable o unitario (sin importar mayúsculas)', () => {
+    expect(fields(validate({ ...unitario, tipo: 'granel' }))).toEqual(['tipo'])
+    const r = validate({ ...unitario, tipo: ' Unitario ' })
+    expect(r.ok && r.value.tipo).toBe('unitario')
   })
 
-  it('un campo "tipo" enviado se ignora: no puede contradecir a la categoría', () => {
-    const r = validate({ ...unitario, tipo: 'pesable' })
-    expect(r.ok && r.value.tipo).toBe('unitario')
+  it('el tipo se combina con cualquier categoría', () => {
+    for (const categoria of ['Fiambres', 'Lacteos', 'Pastas', 'Conservar', 'Bebidas', 'Veganos']) {
+      const u = validate({ ...unitario, categoria })
+      expect(u.ok && u.value).toMatchObject({ categoria, tipo: 'unitario', precio: '1500.50' })
+      // pesable por kilo en las categorías sin tramos (acá todas menos Fiambres)
+      const p = validate({ ...unitario, categoria, tipo: 'pesable' })
+      expect(categoria === 'Fiambres' ? fields(p) : []).toEqual(categoria === 'Fiambres' ? ['precio', 'precio_100g', 'precio_250g'] : [])
+      if (categoria !== 'Fiambres') expect(p.ok && p.value).toMatchObject({ tipo: 'pesable', precio: '1500.50', precio_100g: null })
+    }
   })
 
   it('descripción: opcional, recortada y con las mismas reglas de seguridad que los demás textos', () => {
@@ -79,7 +82,19 @@ describe('validateProductInput', () => {
     expect(fields(validate({ ...unitario, precio_100g: 10 }))).toEqual(['precio_100g'])
   })
 
-  it('pesable exige precio_100g y precio_250g y no admite precio unitario', () => {
+  it('pesable sin tramos (no Fiambres): exige "precio" (por kilo) y no admite precios por 100/250 g', () => {
+    const kilo = { ...unitario, tipo: 'pesable' }
+    expect(validate(kilo).ok).toBe(true)
+    expect(fields(validate({ ...kilo, precio: undefined }))).toEqual(['precio'])
+    expect(fields(validate({ ...kilo, precio_100g: 10 }))).toEqual(['precio_100g'])
+  })
+
+  it('un fiambre unitario usa "precio"; un fiambre pesable usa los precios por tramos', () => {
+    expect(validate({ ...unitario, categoria: 'Fiambres' }).ok).toBe(true)
+    expect(fields(validate({ ...pesable, tipo: 'unitario' }))).toEqual(['precio', 'precio_100g', 'precio_250g'])
+  })
+
+  it('pesable de Fiambres exige precio_100g y precio_250g y no admite precio unitario', () => {
     expect(fields(validate({ ...pesable, precio_100g: undefined }))).toEqual(['precio_100g'])
     expect(fields(validate({ ...pesable, precio_250g: undefined }))).toEqual(['precio_250g'])
     expect(fields(validate({ ...pesable, precio: 5 }))).toEqual(['precio'])
@@ -136,6 +151,6 @@ describe('validateProductInput', () => {
   })
 
   it('acumula todos los errores en orden estable', () => {
-    expect(fields(validate({}))).toEqual(['nombre', 'marca', 'categoria', 'precio_costo', 'cantidad'])
+    expect(fields(validate({}))).toEqual(['nombre', 'marca', 'categoria', 'tipo', 'precio_costo', 'cantidad'])
   })
 })

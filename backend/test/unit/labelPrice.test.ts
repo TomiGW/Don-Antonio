@@ -20,6 +20,13 @@ describe('calcLabelPrice', () => {
     expect(calcLabelPrice(peso, 1000).totalCents).toBe(760000)
     expect(calcLabelPrice({ ...peso, price_250g: '1.01' }, 333).totalCents).toBe(Math.round((333 * 101) / 250))
   })
+  it('pesable sin tramos: el precio es por kilo y el total es proporcional al peso', () => {
+    const porKilo = { kind: 'pesable' as const, price_unit: '4500.00', price_100g: null, price_250g: null }
+    expect(calcLabelPrice(porKilo, 1000)).toEqual({ totalCents: 450000, kgCents: 450000, tier: null })
+    expect(calcLabelPrice(porKilo, 350)).toEqual({ totalCents: 157500, kgCents: 450000, tier: null })
+    expect(calcLabelPrice(porKilo, 100).totalCents).toBe(45000) // sin tramos: 100 g no cambia la cuenta
+    expect(calcLabelPrice({ ...porKilo, price_unit: '1.01' }, 333).totalCents).toBe(Math.round((333 * 101) / 1000))
+  })
   it('unitario: precio fijo, sin precio por kg, ignora el peso', () => {
     expect(calcLabelPrice(unit, 500)).toEqual({ totalCents: 150050, kgCents: null, tier: null })
     expect(calcLabelPrice(unit)).toEqual({ totalCents: 150050, kgCents: null, tier: null })

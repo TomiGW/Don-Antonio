@@ -13,14 +13,14 @@ describe('parseProductsFile', () => {
     const { rows } = await parse(sheet(unitRow('A1'), pesoRow('B2')))
     expect(rows).toHaveLength(2)
     expect(rows[0]!.row).toBe(2)
-    expect(rows[0]!.raw).toMatchObject({ codigo: 'A1', categoria: 'Lacteos', precio: 1000, cantidad: 5, distribuidor: 'Sur' })
+    expect(rows[0]!.raw).toMatchObject({ codigo: 'A1', categoria: 'Lacteos', tipo: 'unitario', precio: 1000, cantidad: 5, distribuidor: 'Sur' })
     expect(rows[1]!.row).toBe(3)
     expect(rows[1]!.raw).toMatchObject({ codigo: 'B2', categoria: 'Fiambres', precio_100g: 800 })
   })
 
   it('tolera encabezados con mayúsculas, tildes, espacios y guiones', async () => {
-    const header = ['Código', 'NOMBRE', 'Marca', 'Categoría', 'Precio', 'Precio 100g', 'precio-250g', 'Precio Costo', 'Cantidad']
-    const { rows } = await parse([header, ['A1', 'X', 'M', 'Fiambres', null, 1, 2, 3, 4]])
+    const header = ['Código', 'NOMBRE', 'Marca', 'Categoría', 'Tipo', 'Precio', 'Precio 100g', 'precio-250g', 'Precio Costo', 'Cantidad']
+    const { rows } = await parse([header, ['A1', 'X', 'M', 'Fiambres', 'pesable', null, 1, 2, 3, 4]])
     expect(rows[0]!.raw).toMatchObject({ codigo: 'A1', precio_100g: 1, precio_250g: 2, precio_costo: 3, cantidad: 4 })
   })
 
@@ -52,10 +52,14 @@ describe('parseProductsFile', () => {
     expect(rows[1]!.raw).toMatchObject({ categoria: 'Lacteos', precio: 1000, precio_100g: 10, precio_250g: 20 })
   })
 
-  it('una planilla vieja con columna "tipo" y sin "categoria" ⇒ MISSING_COLUMN categoria', async () => {
-    const e = await fail(parse([['nombre', 'marca', 'tipo', 'precio', 'precio_100g', 'precio_250g', 'costo', 'cantidad'], ['X', 'M', 'Unitario', 1, null, null, 1, 1]]))
-    expect(e.code).toBe('MISSING_COLUMN')
-    expect(e.message).toContain('categoria')
+  it('una planilla vieja sin "categoria" o sin "tipo" ⇒ MISSING_COLUMN con la columna que falta', async () => {
+    const sinCategoria = await fail(parse([['nombre', 'marca', 'tipo', 'precio', 'precio_100g', 'precio_250g', 'costo', 'cantidad'], ['X', 'M', 'Unitario', 1, null, null, 1, 1]]))
+    expect(sinCategoria.code).toBe('MISSING_COLUMN')
+    expect(sinCategoria.message).toContain('categoria')
+    const sinTipo = await fail(parse([['nombre', 'marca', 'categoria', 'precio', 'precio_100g', 'precio_250g', 'costo', 'cantidad'], ['X', 'M', 'Lacteos', 1, null, null, 1, 1]]))
+    expect(sinTipo.code).toBe('MISSING_COLUMN')
+    expect(sinTipo.message).toContain('tipo')
+    expect(sinTipo.message).not.toContain('categoria')
   })
 
   it('la plantilla descargada tal cual no aporta filas (las precargadas con es_oferta FALSE no cuentan)', async () => {
@@ -68,12 +72,12 @@ describe('parseProductsFile', () => {
     await wb.xlsx.load((await buildTemplate(SEED_CATEGORIES)) as any)
     const ws = wb.getWorksheet('Productos')!
     ws.getCell('B2').value = 'Jamón'; ws.getCell('C2').value = 'X'; ws.getCell('D2').value = 'Fiambres'
-    ws.getCell('E2').value = 'Jamón cocido natural'; ws.getCell('G2').value = 800
-    ws.getCell('H2').value = 1900; ws.getCell('I2').value = 500; ws.getCell('J2').value = 3
+    ws.getCell('E2').value = 'Pesable'; ws.getCell('F2').value = 'Jamón cocido natural'; ws.getCell('H2').value = 800
+    ws.getCell('I2').value = 1900; ws.getCell('J2').value = 500; ws.getCell('K2').value = 3
     const { rows } = await parseProductsFile(Buffer.from(await wb.xlsx.writeBuffer()), { maxRows: 5000 })
     expect(rows).toHaveLength(1)
     expect(rows[0]!.row).toBe(2)
-    expect(rows[0]!.raw).toMatchObject({ nombre: 'Jamón', categoria: 'Fiambres', descripcion: 'Jamón cocido natural', precio_100g: 800, precio_costo: 500, es_oferta: false })
+    expect(rows[0]!.raw).toMatchObject({ nombre: 'Jamón', categoria: 'Fiambres', tipo: 'Pesable', descripcion: 'Jamón cocido natural', precio_100g: 800, precio_costo: 500, es_oferta: false })
   })
 
   it('la columna codigo es opcional', async () => {

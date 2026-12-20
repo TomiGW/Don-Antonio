@@ -330,7 +330,7 @@ describe('importación masiva', () => {
       const wb = new ExcelJS.Workbook()
       await wb.xlsx.load(res.rawPayload as any)
       const header = (wb.getWorksheet('Productos')!.getRow(1).values as string[]).slice(1)
-      expect(header).toEqual(['codigo', 'nombre', 'marca', 'categoria', 'descripcion', 'precio', 'precio_100g', 'precio_250g', 'costo', 'cantidad', 'distribuidor', 'es_oferta'])
+      expect(header).toEqual(['codigo', 'nombre', 'marca', 'categoria', 'tipo', 'descripcion', 'precio', 'precio_100g', 'precio_250g', 'costo', 'cantidad', 'distribuidor', 'es_oferta'])
     })
 
     /** Lee las opciones del desplegable de `categoria` de la planilla descargada (rango de la hoja oculta). */
@@ -346,6 +346,14 @@ describe('importación masiva', () => {
       expect(list.state).toBe('hidden')
       return Array.from({ length: Number(last) }, (_, i) => list.getCell(i + 1, 1).value)
     }
+
+    it('tipo es un desplegable Pesable / Unitario', async () => {
+      const res = await app.inject({ method: 'GET', url: '/api/v1/imports/products/template', headers: auth })
+      const wb = new ExcelJS.Workbook()
+      await wb.xlsx.load(res.rawPayload as any)
+      const validation = wb.getWorksheet('Productos')!.getCell('E2').dataValidation
+      expect(validation).toMatchObject({ type: 'list', formulae: ['"Pesable,Unitario"'] })
+    })
 
     it('categoria es un desplegable con las categorías disponibles', async () => {
       expect(await dropdownOptions()).toEqual(['Fiambres', 'Lacteos', 'Pastas', 'Conservar', 'Bebidas', 'Veganos'])
@@ -364,17 +372,35 @@ describe('importación masiva', () => {
   describe('categoría y descripción en la carga masiva', () => {
     const ready = async (rows: Cell[][]) => (await dry(rows)).json().batchId as string
 
-    it('categoría obligatoria y existente; el tipo lo define la categoría (se ignoran los precios que no corresponden)', async () => {
+    it('categoría y tipo obligatorios; los precios que no corresponden al tipo + categoría se ignoran', async () => {
       const b = (await dry(sheet(
         unitRow('A1', { categoria: null }),
         unitRow('A2', { categoria: 'Ferretería' }),
-        unitRow('A3', { categoria: 'lácteos', precio_100g: 10, precio_250g: 20 }),   // por unidad: se ignoran los precios por peso
-        pesoRow('B1', { categoria: 'FIAMBRES', precio: 999 }),                     // por peso: se ignora el precio unitario
-        unitRow('B2', { categoria: 'Fiambres', precio: 500 }),                     // Fiambres sin precios por peso ⇒ error
+        unitRow('A3', { categoria: 'lácteos', precio_100g: 10, precio_250g: 20 }),   // unitario: se ignoran los precios por tramos
+        pesoRow('B1', { categoria: 'FIAMBRES', precio: 999 }),                     // fiambre pesable: se ignora "precio"
+        pesoRow('B2', { precio: 500, precio_100g: null, precio_250g: null }),      // fiambre pesable sin tramos ⇒ error
+        unitRow('C1', { tipo: 'Pesable', precio: 4000, precio_100g: 1 }),          // pesable por kilo (Lacteos): precio = por kilo
+        unitRow('D1', { tipo: null }),
+        unitRow('E1', { tipo: 'granel' }),
+        unitRow('F1', { categoria: 'Fiambres', precio: 700 }),                     // fiambre unitario: usa "precio"
       ))).json()
       expect(b.errors.map((e: any) => [e.row, e.field, e.code])).toEqual([
         [2, 'categoria', 'MISSING'], [3, 'categoria', 'INVALID'], [6, 'precio_100g', 'MISSING'], [6, 'precio_250g', 'MISSING'],
+        [8, 'tipo', 'MISSING'], [9, 'tipo', 'INVALID'],
       ])
+    })
+
+    it('pesable por kilo y fiambre unitario se guardan con su precio y su tipo', async () => {
+      const id = await ready(sheet(
+        unitRow('K1', { tipo: 'pesable', categoria: 'Lacteos', precio: 4000 }),
+        unitRow('K2', { tipo: 'Unitario', categoria: 'Fiambres', precio: 700 }),
+        pesoRow('K3'),
+      ))
+      expect((await commit(id)).statusCode).toBe(200)
+      expect(await product('K1')).toMatchObject({ kind: 'pesable', category_id: 2, price_100g: null })
+      expect(Number((await product('K1')).price_unit)).toBe(4000)
+      expect(await product('K2')).toMatchObject({ kind: 'unitario', category_id: 1, price_100g: null })
+      expect(await product('K3')).toMatchObject({ kind: 'pesable', category_id: 1, price_unit: null })
     })
 
     it('al confirmar guarda categoría y descripción (y las actualiza en productos existentes)', async () => {
@@ -390,7 +416,7 @@ describe('importación masiva', () => {
       expect(await product('A2')).toMatchObject({ category_id: 6, description: null })
     })
 
-    it('una planilla vieja (con "tipo" y sin "categoria") se rechaza pidiendo la columna', async () => {
+    it('una planilla vieja (con "tipo" y sin "categoria") se rechaza pidiendo la columna categoria', async () => {
       const res = await dry([['nombre', 'marca', 'tipo', 'precio', 'precio_100g', 'precio_250g', 'costo', 'cantidad'], ['X', 'M', 'Unitario', 1, null, null, 1, 1]])
       expect(res.statusCode).toBe(422)
       expect(res.json().error).toMatchObject({ code: 'MISSING_COLUMN' })
