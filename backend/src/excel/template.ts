@@ -11,18 +11,51 @@ const COL = {
   codigo: 1, nombre: 2, marca: 3, categoria: 4, tipo: 5, descripcion: 6, precio: 7, precio_100g: 8, precio_250g: 9,
   costo: 10, cantidad: 11, distribuidor: 12, es_oferta: 13,
 } as const
-/** Filas con validación de datos (la planilla trae precargadas solo las primeras). */
+/** Filas con validación de datos en la plantilla (trae precargadas solo las primeras). */
 const LAST_ROW = 1000
 /** Filas de ejemplo precargadas (con `es_oferta` en FALSE). */
 const PREFILLED_ROWS = 4
 /** Hoja oculta con las categorías: el desplegable de `categoria` lee de ahí, así acepta cualquier cantidad de categorías. */
 const LISTS_SHEET = 'Listas'
 
+/** Producto activo listo para exportar (valores ya en el formato de la planilla). */
+export interface ExportProduct {
+  code: string
+  name: string
+  brand: string
+  category: string | null
+  kind: 'pesable' | 'unitario'
+  description: string | null
+  price_unit: string | number | null
+  price_100g: string | number | null
+  price_250g: string | number | null
+  cost_price: string | number
+  stock: number
+  distributor: string | null
+  is_offer: boolean
+}
+
+const num = (v: string | number | null): number | null => (v === null ? null : Number(v))
+
 /**
  * Genera la plantilla Excel para la carga masiva (encabezados, listas desplegables, formatos y filas de ejemplo).
  * `categories` son las categorías vigentes del sistema: las nuevas aparecen en el desplegable al descargar la planilla.
  */
-export async function buildTemplate(categories: Category[]): Promise<Buffer> {
+export function buildTemplate(categories: Category[]): Promise<Buffer> {
+  return buildWorkbook(categories, null)
+}
+
+/**
+ * Exporta los productos con el mismo formato que la plantilla (reimportable por la carga masiva).
+ * Las filas se escriben en el orden recibido. Las validaciones cubren todas las filas exportadas.
+ */
+export function buildProductsExport(categories: Category[], products: ExportProduct[]): Promise<Buffer> {
+  return buildWorkbook(categories, products)
+}
+
+/** Núcleo común: con `products` null arma la plantilla (filas de ejemplo); si no, vuelca esos productos. */
+async function buildWorkbook(categories: Category[], products: ExportProduct[] | null): Promise<Buffer> {
+  const lastRow = Math.max(LAST_ROW, (products?.length ?? 0) + 1)
   const wb = new ExcelJS.Workbook()
   const ws = wb.addWorksheet('Productos', { views: [{ state: 'frozen', ySplit: 1 }] })
 
@@ -45,16 +78,32 @@ export async function buildTemplate(categories: Category[]): Promise<Buffer> {
 
   // Tipos de dato: texto para codigo/nombre/marca/categoria/descripcion/distribuidor, número para precios y cantidad.
   const TEXT_COLS = [COL.codigo, COL.nombre, COL.marca, COL.categoria, COL.tipo, COL.descripcion, COL.distribuidor]
-  for (let r = 2; r <= LAST_ROW; r++) {
+  for (let r = 2; r <= lastRow; r++) {
     for (const c of TEXT_COLS) ws.getCell(r, c).numFmt = '@'
     for (let c = COL.precio; c <= COL.costo; c++) ws.getCell(r, c).numFmt = '#,##0.00'
     ws.getCell(r, COL.cantidad).numFmt = '0'
   }
 
-  for (let i = 0; i < PREFILLED_ROWS; i++) {
+  const dataRows = products ? products.length : PREFILLED_ROWS
+  for (let i = 0; i < dataRows; i++) {
     const r = i + 2
     ws.getRow(r).height = 22.5
-    ws.getCell(r, COL.es_oferta).value = false
+    const p = products?.[i]
+    if (!p) ws.getCell(r, COL.es_oferta).value = false
+    else {
+      // Los textos se guardan como cadenas (nunca como fórmula): un "=..." queda como texto.
+      const text: [number, string | null][] = [
+        [COL.codigo, p.code], [COL.nombre, p.name], [COL.marca, p.brand], [COL.categoria, p.category],
+        [COL.tipo, p.kind === 'pesable' ? 'Pesable' : 'Unitario'], [COL.descripcion, p.description], [COL.distribuidor, p.distributor],
+      ]
+      for (const [c, v] of text) if (v !== null && v !== '') ws.getCell(r, c).value = v
+      const numbers: [number, number | null][] = [
+        [COL.precio, num(p.price_unit)], [COL.precio_100g, num(p.price_100g)], [COL.precio_250g, num(p.price_250g)],
+        [COL.costo, num(p.cost_price)], [COL.cantidad, p.stock],
+      ]
+      for (const [c, v] of numbers) if (v !== null) ws.getCell(r, c).value = v
+      ws.getCell(r, COL.es_oferta).value = p.is_offer
+    }
     for (let c = 1; c <= HEADERS.length; c++) {
       const cell = ws.getCell(r, c)
       cell.fill = fill(i % 2 === 0 ? WHITE : STRIPE)
@@ -68,7 +117,7 @@ export async function buildTemplate(categories: Category[]): Promise<Buffer> {
   categories.forEach((c, i) => { lists.getCell(i + 1, 1).value = c.nombre })
   const categoryRange = `${LISTS_SHEET}!$A$1:$A$${Math.max(categories.length, 1)}`
 
-  for (let r = 2; r <= LAST_ROW; r++) {
+  for (let r = 2; r <= lastRow; r++) {
     ws.getCell(r, COL.categoria).dataValidation = {
       type: 'list', allowBlank: true, formulae: [categoryRange],
       showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Categoría', error: 'Elegí una categoría de la lista.',

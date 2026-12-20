@@ -122,3 +122,28 @@ export async function updateProductAddStock(q: Queryable, id: number | string, p
      p.precio_100g, p.precio_250g, p.precio_costo, p.es_oferta, p.cantidad])
   return r.rows[0]!.stock
 }
+
+/**
+ * Productos activos para exportar a Excel, ordenados por categoría (alfabética por `name_key`; sin categoría al final),
+ * luego nombre y marca. El distribuidor es el del último ingreso que tuvo uno.
+ */
+export async function listActiveForExport(q: Queryable): Promise<ExportRow[]> {
+  const r = await q.query<ExportRow>(
+    `SELECT p.code, p.name, p.brand, c.name AS category, p.kind, p.description, p.price_unit, p.price_100g, p.price_250g,
+            p.cost_price, p.stock, p.is_offer, d.name AS distributor
+       FROM products p
+       LEFT JOIN categories c ON c.id = p.category_id
+       LEFT JOIN LATERAL (
+         SELECT d.name FROM stock_entries se JOIN distributors d ON d.id = se.distributor_id
+          WHERE se.product_id = p.id ORDER BY se.entered_at DESC, se.id DESC LIMIT 1
+       ) d ON true
+      WHERE p.deleted_at IS NULL
+      ORDER BY (c.id IS NULL), c.name_key, p.name_key, p.brand_key, p.id`)
+  return r.rows
+}
+
+export interface ExportRow {
+  code: string; name: string; brand: string; category: string | null; kind: 'pesable' | 'unitario'
+  description: string | null; price_unit: string | null; price_100g: string | null; price_250g: string | null
+  cost_price: string; stock: number; is_offer: boolean; distributor: string | null
+}

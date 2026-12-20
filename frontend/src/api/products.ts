@@ -100,15 +100,22 @@ export const dryRunImport = (file: File) => {
 export const commitImport = (batchId: string) => api<CommitResult>('POST', `/imports/products/${batchId}/commit`)
 export const cancelImport = (batchId: string) => api<void>('DELETE', `/imports/products/${batchId}`)
 
-/** Descarga la plantilla Excel para la carga masiva. */
-export async function downloadTemplate() {
-  const url = URL.createObjectURL(await apiBlob('/imports/products/template'))
+/** Descarga un archivo Excel desde `path` con el nombre dado. */
+async function downloadXlsx(path: string, filename: string) {
+  const url = URL.createObjectURL(await apiBlob(path))
   const link = document.createElement('a')
   link.href = url
-  link.download = 'plantilla-productos.xlsx'
+  link.download = filename
   link.click()
   URL.revokeObjectURL(url)
 }
+
+/** Descarga la plantilla Excel para la carga masiva. */
+export const downloadTemplate = () => downloadXlsx('/imports/products/template', 'plantilla-productos.xlsx')
+
+/** Descarga todos los productos activos en el formato de la plantilla (ordenados por categoría). */
+export const downloadExport = () =>
+  downloadXlsx('/imports/products/export', `productos-${new Date().toLocaleDateString('en-CA')}.xlsx`)
 
 /** Quita los campos vacíos para que el backend los marque como faltantes (y no como inválidos). */
 function clean(input: object) {

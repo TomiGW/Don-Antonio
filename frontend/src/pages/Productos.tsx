@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { deleteProducts, listProducts, onProductsChanged, reduceStock, type Producto } from '../api/products'
+import { deleteProducts, downloadExport, listProducts, onProductsChanged, reduceStock, type Producto } from '../api/products'
 import Modal from '../components/Modal'
 import PageHead from '../components/PageHead'
 import ProductFormModal from '../components/ProductFormModal'
@@ -33,6 +33,7 @@ export default function Productos() {
   const [marcados, setMarcados] = useState<Set<string>>(new Set())
   const [confirmar, setConfirmar] = useState<string[] | null>(null)
   const [borrando, setBorrando] = useState(false)
+  const [exportando, setExportando] = useState(false)
   // Fiambre al que se le va a reducir una pieza entera (pide confirmación).
   const [reduciendo, setReduciendo] = useState<Producto | null>(null)
   const [procesandoReduccion, setProcesandoReduccion] = useState(false)
@@ -86,6 +87,17 @@ export default function Productos() {
     } finally { setBorrando(false) }
   }
 
+  /** Descarga todos los productos activos en un Excel con el formato de la carga masiva. */
+  async function exportar() {
+    setExportando(true)
+    try {
+      await downloadExport()
+      setError('')
+    } catch (e) {
+      setError(errorMessage(e, 'No se pudo exportar los productos.'))
+    } finally { setExportando(false) }
+  }
+
   /** Se vendió una pieza entera del fiambre: baja 1 del stock y queda registrado. */
   async function reducir() {
     if (!reduciendo) return
@@ -124,6 +136,9 @@ export default function Productos() {
             Seleccionar varios
           </button>
         )}
+        <button className="btn secundario" onClick={() => void exportar()} disabled={exportando}>
+          {exportando ? 'Exportando…' : 'Exportar a Excel'}
+        </button>
       </div>
 
       {aviso && <div className="exito" role="status">{aviso}</div>}
