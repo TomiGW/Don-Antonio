@@ -35,5 +35,6 @@ logs/
 copias_de_seguridad/
 
 #Claude y graphify
-.claude/
+.claude/*
+!.claude/CLAUDE.md
 graphify-out/

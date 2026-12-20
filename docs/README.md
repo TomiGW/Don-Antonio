@@ -39,3 +39,4 @@
 - **Capas del backend:** `routes` (HTTP y validación de forma) → `service` (reglas de negocio) → `repo` (SQL). Las rutas nunca tocan la base directamente.
 - **Errores esperados** se lanzan como `AppError` (con código estable); cualquier otro error se responde como 500 sin detalles.
 - **Comentarios:** cada archivo empieza explicando para qué sirve; las funciones públicas llevan un comentario `/** ... */` con el "por qué".
+- **Instrucciones para agentes:** viven SOLO en `.claude/CLAUDE.md` (versionado en git; el resto de `.claude/` se ignora). No crear un `CLAUDE.md` en la raíz: un clon nuevo ya trae el de `.claude/` y graphify lo reutiliza. Si un agente corre `graphify install` o `graphify claude install`, verificar que no recree el de la raíz. La sección `## graphify` debe quedar como último bloque de `.claude/CLAUDE.md`.
