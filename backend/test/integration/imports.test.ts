@@ -416,6 +416,12 @@ describe('importación masiva', () => {
       expect(await product('A2')).toMatchObject({ category_id: 6, description: null })
     })
 
+    it('una planilla sin la columna "costo" ya NO se rechaza', async () => {
+      const res = await dry([['nombre', 'marca', 'categoria', 'tipo', 'precio', 'precio_100g', 'precio_250g', 'cantidad'], ['X', 'M', 'Lacteos', 'Unitario', 1, null, null, 1]])
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toMatchObject({ canContinue: true, errors: [] })
+    })
+
     it('una planilla vieja (con "tipo" y sin "categoria") se rechaza pidiendo la columna categoria', async () => {
       const res = await dry([['nombre', 'marca', 'tipo', 'precio', 'precio_100g', 'precio_250g', 'costo', 'cantidad'], ['X', 'M', 'Unitario', 1, null, null, 1, 1]])
       expect(res.statusCode).toBe(422)

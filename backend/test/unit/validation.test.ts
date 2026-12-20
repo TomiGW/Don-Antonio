@@ -40,9 +40,45 @@ describe('validateProductInput', () => {
     }
   })
 
-  it.each(['nombre', 'marca', 'categoria', 'tipo', 'precio_costo', 'cantidad'])('exige %s', (f) => {
+  it.each(['nombre', 'marca', 'categoria', 'tipo', 'cantidad'])('exige %s', (f) => {
     expect(fields(validate({ ...unitario, [f]: undefined }))).toEqual([f])
     expect(fields(validate({ ...unitario, [f]: '   ' }))).toEqual([f])
+  })
+
+  describe('precio_costo opcional', () => {
+    const cost = (v: unknown) => validate({ ...unitario, precio_costo: v })
+    it.each([undefined, null, '', '   '])('vacío (%j) es válido y queda sin costo', (v) => {
+      const r = cost(v)
+      expect(r.ok).toBe(true)
+      if (r.ok) expect(r.value.precio_costo ?? null).toBeNull()
+    })
+    it('sin la clave precio_costo también es válido (unitario y pesable)', () => {
+      const { precio_costo: _a, ...u } = unitario
+      const { precio_costo: _b, ...p } = pesable
+      expect(validate(u).ok).toBe(true)
+      expect(validate(p).ok).toBe(true)
+    })
+    it.each(['-', ' - ', '\t-\t'])('un guion (%j) es válido y queda sin costo (NULL)', (v) => {
+      const r = cost(v)
+      expect(r.ok).toBe(true)
+      if (r.ok) expect(r.value.precio_costo ?? null).toBeNull()
+    })
+    it('el cero es un costo válido y NO es lo mismo que sin costo', () => {
+      const r = cost(0)
+      expect(r.ok && r.value.precio_costo).toBe('0.00')
+    })
+    it('un número válido se normaliza a 2 decimales (también en texto)', () => {
+      expect(cost(12.5).ok && (cost(12.5) as any).value.precio_costo).toBe('12.50')
+      expect((cost('900') as any).value.precio_costo).toBe('900.00')
+    })
+    it.each([-1, -0.01, 'abc', '--', '-5', '12abc', 'NaN', 'Infinity', {}, [], true, 1e15])('inválido (%j) => error INVALID de precio_costo', (v) => {
+      const r = cost(v)
+      expect(r.ok).toBe(false)
+      if (!r.ok) expect(r.errors).toEqual([{ field: 'precio_costo', code: 'INVALID', message: invalidMsg('precio_costo') }])
+    })
+    it('un costo inválido no tapa otros errores y no genera MISSING', () => {
+      expect(fields(validate({ ...unitario, nombre: undefined, precio_costo: 'x' }))).toEqual(['nombre', 'precio_costo'])
+    })
   })
 
   it('la categoría tiene que existir; se compara sin tildes ni mayúsculas y se guarda con su nombre oficial', () => {
@@ -159,6 +195,6 @@ describe('validateProductInput', () => {
   })
 
   it('acumula todos los errores en orden estable', () => {
-    expect(fields(validate({}))).toEqual(['nombre', 'marca', 'categoria', 'tipo', 'precio_costo', 'cantidad'])
+    expect(fields(validate({}))).toEqual(['nombre', 'marca', 'categoria', 'tipo', 'cantidad'])
   })
 })

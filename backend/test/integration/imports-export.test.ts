@@ -29,7 +29,7 @@ describe('GET /imports/products/export', () => {
     return res.json().id as number
   }
   interface P { code: string; name: string; brand: string; cat: string; kind?: 'unitario' | 'pesable'; unit?: number | null; p100?: number | null; p250?: number | null
-    cost?: number; stock?: number; offer?: boolean; deleted?: boolean; desc?: string | null; dist?: string | null }
+    cost?: number | null; stock?: number; offer?: boolean; deleted?: boolean; desc?: string | null; dist?: string | null }
   const add = async (p: P) => {
     const kind = p.kind ?? 'unitario'
     let distId: number | null = null
@@ -38,8 +38,8 @@ describe('GET /imports/products/export', () => {
       `INSERT INTO products (code,name,brand,name_key,brand_key,kind,price_unit,price_100g,price_250g,cost_price,stock,is_offer,deleted_at,category_id,description)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING id`,
       [p.code, p.name, p.brand, key(p.name), key(p.brand), kind, p.unit === undefined ? (kind === 'unitario' ? 100 : null) : p.unit, p.p100 ?? null, p.p250 ?? null,
-        p.cost ?? 50, p.stock ?? 3, p.offer ?? false, p.deleted ? new Date() : null, await catId(p.cat), p.desc ?? null])
-    if (distId) await db.query(`INSERT INTO stock_entries (product_id, distributor_id, delta, unit_cost, source) VALUES ($1,$2,$3,$4,'manual')`, [rows[0].id, distId, p.stock ?? 3, p.cost ?? 50])
+        p.cost === undefined ? 50 : p.cost, p.stock ?? 3, p.offer ?? false, p.deleted ? new Date() : null, await catId(p.cat), p.desc ?? null])
+    if (distId) await db.query(`INSERT INTO stock_entries (product_id, distributor_id, delta, unit_cost, source) VALUES ($1,$2,$3,$4,'manual')`, [rows[0].id, distId, p.stock ?? 3, p.cost === undefined ? 50 : p.cost])
   }
   const get = (headers = auth) => app.inject({ method: 'GET', url: URL, headers })
   const load = async (buf: Buffer) => { const wb = new ExcelJS.Workbook(); await wb.xlsx.load(buf as any); return wb }
@@ -117,6 +117,22 @@ describe('GET /imports/products/export', () => {
     expect(by.U1).toMatchObject({ tipo: 'Unitario', precio: 1500.5, costo: 900, cantidad: 10, descripcion: 'Cremoso', distribuidor: 'Distribuidora Sur', es_oferta: false })
     expect(blank(by.U1.precio_100g) && blank(by.U1.precio_250g)).toBe(true)
     expect(blank(by.K1.descripcion)).toBe(true)
+  })
+
+  it('costo NULL => celda de costo vacía (no 0 ni "-"); el resto de la fila se exporta normal', async () => {
+    await add({ code: 'N1', name: 'Sin costo', brand: 'M', cat: 'Lacteos', unit: 100, cost: null, stock: 4, dist: 'Sur' })
+    await add({ code: 'Z1', name: 'Costo cero', brand: 'M', cat: 'Lacteos', unit: 100, cost: 0, stock: 1 })
+    const by = Object.fromEntries((await dataRows((await get()).rawPayload)).map((r) => [r.codigo, r]))
+    expect(blank(by.N1.costo)).toBe(true)
+    expect(by.N1).toMatchObject({ nombre: 'Sin costo', precio: 100, cantidad: 4 })
+    expect(by.Z1.costo).toBe(0)
+  })
+
+  it('ida y vuelta con costo NULL: dry-run sin errores', async () => {
+    await add({ code: 'N1', name: 'Sin costo', brand: 'M', cat: 'Lacteos', unit: 100, cost: null, stock: 4 })
+    const res = await uploadDryRun(app, auth, 'productos.xlsx', (await get()).rawPayload)
+    expect(res.json().errors).toEqual([])
+    expect(res.json().canContinue).toBe(true)
   })
 
   it('ida y vuelta: el archivo exportado pasa parseProductsFile y el dry-run sin errores ni cambios inesperados', async () => {

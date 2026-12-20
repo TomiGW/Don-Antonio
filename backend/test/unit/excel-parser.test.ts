@@ -40,10 +40,32 @@ describe('parseProductsFile', () => {
     const hdr = HEADERS.map((h) => (h === 'precio_costo' ? 'costo' : h))
     const { rows } = await parse([hdr, unitRow('A1')])
     expect(rows[0]!.raw.precio_costo).toBe(600)
-    const err = await fail(parse([hdr.filter((h) => h !== 'costo'), unitRow('A1').slice(0, 7)]))
+  })
+
+  it('la columna "costo" ya no es obligatoria: puede faltar y el costo queda ausente', async () => {
+    const idx = HEADERS.indexOf('precio_costo')
+    const hdr = HEADERS.filter((h) => h !== 'precio_costo')
+    const { rows } = await parse([hdr, unitRow('A1').filter((_, i) => i !== idx)])
+    expect(rows).toHaveLength(1)
+    expect(rows[0]!.raw.precio_costo ?? null).toBeNull()
+    // las demás columnas obligatorias siguen exigiéndose
+    const err = await fail(parse([hdr.filter((h) => h !== 'cantidad'), unitRow('A1').slice(0, 5)]))
     expect(err.code).toBe('MISSING_COLUMN')
-    expect(err.message).toContain('costo')
-    expect(err.message).not.toContain('precio_costo')
+  })
+
+  it('celdas de costo vacías llegan vacías y un guion llega como "-" (la interpretación es de la validación)', async () => {
+    const { rows } = await parse(sheet(unitRow('A1', { precio_costo: null }), unitRow('A2', { precio_costo: '-' }), unitRow('A3', { precio_costo: 0 })))
+    expect(rows).toHaveLength(3)
+    expect(rows[0]!.raw.precio_costo ?? null).toBeNull()
+    expect(String(rows[1]!.raw.precio_costo).trim()).toBe('-')
+    expect(rows[2]!.raw.precio_costo).toBe(0)
+  })
+
+  it('la plantilla conserva la columna costo', async () => {
+    const wb = new ExcelJS.Workbook()
+    await wb.xlsx.load((await buildTemplate(SEED_CATEGORIES)) as any)
+    const header = (wb.getWorksheet('Productos')!.getRow(1).values as string[]).slice(1)
+    expect(header).toContain('costo')
   })
 
   it('devuelve los precios tal cual vienen: descartar los que no corresponden depende de la categoría y lo hace la importación', async () => {
