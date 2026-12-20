@@ -62,7 +62,7 @@ Respecto al precio para los productos pesables:
 ### Ingreso de stock (carga de stock)
 - Nombre y marca del producto ingresado
 - Fecha del ingreso
-- Precio de costo
+- Precio de costo (opcional; vacio = no se informa, "-" = dejar sin costo)
 - Pesable o unitario
 - Precio de venta ->
   * En caso de ser Pesable debe de aparecer 2 campos de precio:
@@ -142,7 +142,7 @@ Nota de accesibilidad: el texto mostaza sobre `mostazaSuave` (iniciales de las t
 ### Detalle por pantalla
 - **Panel principal:** 4 tarjetas de métricas (ventas del mes —tarjeta destacada en verde—, mes anterior, tickets del mes, ticket promedio); gráfico de barras agrupadas por semana (mes actual vs. anterior); ranking de 5 productos con barra de progreso y chips de filtro (Última semana / Mes / Año); slider de productos destacados con foto, nombre, stock y etiqueta de estado, con flechas ‹ ›.
 - **Ventas:** tabla con N° de ticket, fecha y hora, cantidad de ítems y total, con chips de filtro (Hoy / Semana / Mes); panel lateral con el detalle de la venta seleccionada: estado, ticket digital (representación del PDF/foto con ítems y total) y botones "Ver ticket / factura" y "Descargar PDF".
-- **Ingresos de stock:** tabla con stock ingresado, fecha y hora, distribuidor, cantidad y costo; nota que recuerda que un mismo producto puede tener varios ingresos; formulario lateral "Cargar nuevo stock" (nombre, fecha, hora, cantidad, precio de costo, distribuidor) con "Guardar ingreso" y "Cancelar".
+- **Ingresos de stock:** tabla con stock ingresado, fecha y hora, distribuidor, cantidad y costo (el costo es opcional); nota que recuerda que un mismo producto puede tener varios ingresos; formulario lateral "Cargar nuevo stock" (nombre, fecha, hora, cantidad, precio de costo, distribuidor) con "Guardar ingreso" y "Cancelar".
 - **Productos:** chips de categoría (Todos, Fiambres, Quesos, Almacén, Panificados, Ofertas — **categorías inventadas en el mock, no pedidas**); grilla de tarjetas con foto, nombre, precio, stock, etiqueta (Normal / Bajo / Oferta) y último ingreso.
 
 > Los **datos del mock son ficticios** (productos, precios, montos, distribuidores). Las fotos de producto son bloques de color con iniciales, a reemplazar por fotos reales.
@@ -175,7 +175,7 @@ No hay stack decidido. Decidir con el usuario antes de empezar. Una opción razo
 7. ¿Existen **categorías** de producto? El mock las usa pero el cliente no las pidió.
 8. **Ofertas:** ¿son un producto duplicado con otro precio (como se asumió) o un descuento sobre el producto base?
 9. ¿Se necesita **responsive/móvil** o solo escritorio?
-10. ¿Se registra el **costo** para calcular margen/ganancia? Hoy el costo solo vive en los ingresos de stock.
+10. ¿Se registra el **costo** para calcular margen/ganancia? Hoy el costo solo vive en los ingresos de stock. Actualizacion: el `precio_costo` del producto pasó a ser **opcional** (puede ser NULL), por lo que cualquier margen/ganancia debe tratar el costo ausente explícitamente.
 
 ## 10. Archivos del proyecto
 

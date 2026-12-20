@@ -34,7 +34,7 @@ Las caracteristicas de la carga de stock seria:
   * Nombre y marca del producto ingresado
   * Codigo del producto (unico e inrrepetible)
   * Fecha del  ingreso
-  * Precio del costo
+  * Precio del costo (opcional; vacio = no se informa, "-" = dejar sin costo)
   * Precio de venta (por unidad o peso segun corresponda)
   * Pesable o unitario
   * Distribuidor 

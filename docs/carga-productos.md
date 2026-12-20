@@ -22,7 +22,7 @@ Las caracteristicas de la carga de stock seria:
   * Nombre y marca del producto ingresado
   * Codigo del producto (unico e inrrepetible)
   * Fecha del  ingreso
-  * Precio del costo
+  * Precio del costo (opcional; vacio = no se informa, "-" = dejar sin costo)
   * Pesable o unitario
   * Precio ->
     - En caso de ser Pesable debe de aparecer 2 campos de precio:
@@ -44,9 +44,10 @@ Para la carga de un nuevo producto va a existir 2 formas de realizarlo. Una carg
 
 Se busca un endpoint POST en el cual se cargue las caracteristicas indicadas del STOCK para sumarlo a la DB y que aparezca en el sistema. Para ello los datos indispensables son:
   * Nombre y marca del producto ingresado (String)
-  * Precio del costo (Numerico flotante)
   * Precio de venta (por unidad o peso segun corresponda) (Numerico Flotante)
   * Pesable o unitario (Solo esas 2 opciones)
+
+Campo opcional: Precio del costo (Numerico flotante >= 0). Si se deja vacio no se informa (producto nuevo: queda sin costo; producto existente: conserva el costo actual). Un guion "-" deja el producto sin costo (en un existente lo borra). En la carga masiva la columna costo sigue en la plantilla pero puede venir vacia o faltar.
 
 Dicho endpoint debe responder con un 200 OK y devolver el codigo identificador del producto
 
@@ -101,7 +102,7 @@ A la hora de seleccionar 'añadir un nuevo producto' (Ver CONTEXTO_PROYECTO.md -
       + Uno que sea para los 100 gr
       + Uno que sea para los 250 gr
     - En caso de ser Unitaro, un unico campo de precio
-  * Precio del costo.
+  * Precio del costo (opcional; vacio = no se informa, "-" = dejar sin costo).
 
 En caso de una carga completada, el formularo se borrara y aparecera un label indicando la carga sastifactoria del producto. En caso de que uno de los campos este incorrectos, se remarcara el mismo y se mostrara el mensaje de error correspondiente.
 

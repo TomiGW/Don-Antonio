@@ -19,7 +19,7 @@ Qué normaliza y exige:
 | `descripcion` | Opcional; máx. 500; mismas reglas de texto. |
 | `categoria` | Obligatoria; tiene que ser una categoría existente (se compara sin tildes/mayúsculas y se devuelve con su nombre oficial + `categoria_id`). Se combina libremente con el `tipo`. |
 | `tipo` | Obligatorio: `pesable` o `unitario` (sin importar mayúsculas/tildes). |
-| Precios | Unitario (de cualquier categoría) o pesable de una categoría sin tramos: `precio` obligatorio (por unidad o **por kilo**) y `precio_100g/250g` prohibidos. Pesable de una categoría con tramos (Fiambres): `precio_100g` y `precio_250g` obligatorios y `precio` prohibido. `precio_costo` siempre obligatorio. Acepta `12,5` o `12.5`, máx. 2 decimales, entre 0 y 9.999.999,99; se devuelve como texto `"12.50"`. |
+| Precios | Unitario (de cualquier categoría) o pesable de una categoría sin tramos: `precio` obligatorio (por unidad o **por kilo**) y `precio_100g/250g` prohibidos. Pesable de una categoría con tramos (Fiambres): `precio_100g` y `precio_250g` obligatorios y `precio` prohibido. `precio_costo` es opcional: vacío = no informado (producto nuevo → sin costo/NULL; existente → conserva el costo actual), `-` = sin costo (borra el de un existente), número ≥ 0 = costo; otra cosa es `INVALID`. Acepta `12,5` o `12.5`, máx. 2 decimales, entre 0 y 9.999.999,99; se devuelve como texto `"12.50"`. |
 | `cantidad` | Obligatoria; entero 0–1.000.000. |
 | `distribuidor` | Opcional; mismas reglas de texto (máx. 80). |
 | `es_oferta` | Opcional; acepta `true/false`, `sí/no`, `1/0`; vacío = `false`. |

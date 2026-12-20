@@ -15,7 +15,8 @@ export interface Producto {
   precio: number | null
   precio_100g: number | null
   precio_250g: number | null
-  precio_costo: number
+  /** null = producto sin costo informado. */
+  precio_costo: number | null
   stock: number
   es_oferta: boolean
   ultimo_ingreso?: string | null
@@ -33,7 +34,8 @@ export interface ProductoInput {
   precio?: string
   precio_100g?: string
   precio_250g?: string
-  precio_costo: string
+  /** Opcional. Vacío = no se informa (conserva el actual); "-" = dejar sin costo. */
+  precio_costo?: string
   cantidad: string
   distribuidor?: string
   es_oferta: boolean

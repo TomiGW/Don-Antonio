@@ -48,7 +48,7 @@ Un artículo del catálogo. Es lo que se lista, edita, elimina y etiqueta.
 | `precio` | `price_unit` | dinero, nulo | Precio **por unidad** en un unitario, o **por kilo** en un pesable de una categoría sin tramos. No se usa en un pesable de Fiambres. |
 | `precio_100g` | `price_100g` | dinero, nulo | Precio cada 100 g. **Solo pesables de una categoría con tramos (Fiambres).** Se aplica a pedidos de menos de 250 g. |
 | `precio_250g` | `price_250g` | dinero, nulo | Precio cada 250 g. Ídem. Se aplica a pedidos de 250 g o más. |
-| `precio_costo` | `cost_price` | dinero | Costo por unidad. Obligatorio, ≥ 0. |
+| `precio_costo` | `cost_price` | dinero | Costo por unidad. Opcional (NULL = sin costo), ≥ 0 si se informa. Al cargar: vacío = no se informa (producto nuevo → NULL; existente → conserva el costo actual); un guion `-` = dejar sin costo (en un existente lo borra). **Riesgo:** al ser NULL, todo cálculo con él (margen, totales, reportes) debe tratar el null explícitamente o dará NaN/0 (ver ESQUEMA_PROYECTO.md §13, "Riesgos y pendientes: costo opcional"). |
 | `stock` | `stock` | entero | Unidades disponibles. Siempre igual a la suma de los `delta` de sus ingresos. Solo lo cambian: ingresos (carga manual/masiva) y el ajuste manual de pesables. |
 | `es_oferta` | `is_offer` | booleano | Las ofertas pueden repetir nombre+marca de otro producto. |
 | `ultimo_ingreso` | `last_entry_at` | fecha y hora, nulo | Último ingreso con cantidad > 0. Solo aparece en el listado. |
@@ -72,7 +72,7 @@ Un artículo del catálogo. Es lo que se lista, edita, elimina y etiqueta.
 | `product_id` | → `products.id` | Producto afectado. |
 | `distributor_id` | → `distributors.id`, nulo | Quién lo vendió (nulo en ajustes). |
 | `delta` | entero | Unidades que se suman (positivas) o, en ajustes manuales, la diferencia (puede ser negativa). Restricción: solo `adjustment` puede ser negativo. |
-| `unit_cost` | dinero ≥ 0 | Costo unitario de ese ingreso. |
+| `unit_cost` | dinero ≥ 0, nulo | Costo unitario de ese movimiento (copia el costo del producto; NULL si el producto no tiene costo). |
 | `entered_at` | fecha y hora | Cuándo ingresó. |
 | `source` | `manual` \| `import` \| `adjustment` | Origen: carga manual, carga masiva, o ajuste manual de stock. |
 | `import_batch_id` | uuid, nulo | Lote de carga masiva que lo generó. |

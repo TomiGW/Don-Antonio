@@ -129,14 +129,14 @@ Secuencias: product_code_seq → 'P-000123' · sale_code_seq → 'V-000123'
 
 **`categories`** — `id`, `name`, `name_key` (único, normalizado sin tildes/mayúsculas), `tiered_pricing` (bool; antes `is_weighable`), `created_at`. Semilla: Fiambres (`tiered_pricing=true`), Lacteos, Pastas, Conservar, Bebidas, Veganos. Las nuevas se crean con `false`. **Nunca se borran.**
 
-**`products`** — `id`, `code` (único; `P-000123` autogenerado o propio del Excel, ≤32 chars `[A-Za-z0-9._-]`, se guarda en MAYÚSCULAS), `name` (≤120), `brand` (≤80), `name_key`, `brand_key`, `description` (≤500, nulo), `category_id` → categories (nulo en productos legados), `kind` enum `pesable|unitario`, `price_unit`, `price_100g`, `price_250g` (todos `numeric(12,2)` nulos según caso), `cost_price` (≥0), `stock` int, `is_offer` bool, `last_entry_at`, `deleted_at`, `created_at`, `updated_at`.
+**`products`** — `id`, `code` (único; `P-000123` autogenerado o propio del Excel, ≤32 chars `[A-Za-z0-9._-]`, se guarda en MAYÚSCULAS), `name` (≤120), `brand` (≤80), `name_key`, `brand_key`, `description` (≤500, nulo), `category_id` → categories (nulo en productos legados), `kind` enum `pesable|unitario`, `price_unit`, `price_100g`, `price_250g` (todos `numeric(12,2)` nulos según caso), `cost_price` (≥0, **nulo = sin costo**; opcional), `stock` int, `is_offer` bool, `last_entry_at`, `deleted_at`, `created_at`, `updated_at`.
 - CHECK `products_prices_match_kind` (migración 004): o bien `price_unit` solo; o bien (`pesable` con `price_100g` y `price_250g` y sin `price_unit`).
 - Índice único parcial `products_unique_name_brand (name_key, brand_key) WHERE NOT is_offer AND deleted_at IS NULL`.
 - Índices: `name_key text_pattern_ops`, `category_id`.
 
 **`distributors`** — `id`, `name`, `name_key` (único). Se crean solos al cargar stock con un distribuidor nuevo.
 
-**`stock_entries`** (libro de movimientos, **inmutable**; `products.stock = SUM(delta)`) — `id`, `product_id` → products, `distributor_id` → distributors (nulo), `delta` int, `unit_cost`, `entered_at`, `source` enum, `import_batch_id` uuid.
+**`stock_entries`** (libro de movimientos, **inmutable**; `products.stock = SUM(delta)`) — `id`, `product_id` → products, `distributor_id` → distributors (nulo), `delta` int, `unit_cost` (nulo si el producto no tiene costo), `entered_at`, `source` enum, `import_batch_id` uuid.
 - `source`: `manual` · `import` (ingresos, deben ser ≥0) · `adjustment` (ajuste manual de pesables, puede ser negativo) · `sale` (−, venta de unitario) · `sale_reversal` (+, al borrar venta) · `whole_unit` (−1, "Reducir stock").
 - CHECK `stock_entries_delta_sign`: `manual`/`import` ⇒ `delta ≥ 0`.
 
@@ -370,6 +370,12 @@ Node 24 + Docker (solo para Postgres 17 en `localhost:55432`). `backend: npm run
 
 ## 13. Pendientes abiertos con el cliente (de `CONTEXTO_PROYECTO.md` §9)
 Ventas: ¿POS dentro de la app o importadas? (hoy: POS manual) · ¿ticket/factura generado por el sistema o archivo subido? · roles/autenticación múltiple · stock negativo (hoy: se bloquea en unitarios) · unidades de medida y decimales · umbral de stock bajo · categorías (ya existen) · semántica de **ofertas** (hoy: producto duplicado con otro precio, sin vínculo al base) · responsive/móvil (hoy solo escritorio; acceso móvil opcional por WiFi) · margen/ganancia (el costo vive en el libro de stock y en `cost_price`).
+
+
+### Riesgos y pendientes: costo opcional (`precio_costo` puede ser NULL)
+- **Riesgo:** como `precio_costo` puede ser NULL, cualquier consumidor (frontend, reportes, futuros cálculos de margen/ganancia/totales) que haga aritmética con él debe tratar el null explícitamente; si no, dará NaN o 0 y falsearía resultados. Hoy el frontend solo usa el campo en el formulario de producto y en los tipos (`frontend/src/api/products.ts`), por lo que no hay impacto actual.
+- **Edición:** un producto sin costo se precarga vacío (conserva); para borrar un costo hay que escribir `-`.
+- **Pendiente (baja prioridad):** no hay test automatizado de la validación de la celda `costo` de la plantilla Excel (`template.ts`), ni tests de frontend.
 
 ---
 

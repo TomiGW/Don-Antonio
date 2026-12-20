@@ -136,7 +136,7 @@ export default function ProductFormModal({ producto, onClose }: Props) {
     }
   }
 
-  const textField = (key: keyof ProductoInput, label: string, extra: { inputMode?: 'decimal' | 'numeric' } = {}) => (
+  const textField = (key: keyof ProductoInput, label: string, extra: { inputMode?: 'decimal' | 'numeric' | 'text'; placeholder?: string } = {}) => (
     <label className={fieldErrors[key] ? 'campo con-error' : 'campo'}>
       {label}
       <input
@@ -144,6 +144,7 @@ export default function ProductFormModal({ producto, onClose }: Props) {
         value={String(form[key] ?? '')}
         onChange={(e) => setField(key, e.target.value as never)}
         inputMode={extra.inputMode}
+        placeholder={extra.placeholder}
         autoComplete="off"
         aria-invalid={!!fieldErrors[key]}
       />
@@ -248,7 +249,7 @@ export default function ProductFormModal({ producto, onClose }: Props) {
         )}
 
         <div className="fila">
-          {textField('precio_costo', 'Precio del costo', { inputMode: 'decimal' })}
+          {textField('precio_costo', 'Precio del costo (opcional)', { inputMode: 'text', placeholder: "Vacío = no se informa; '-' = sin costo" })}
           {isEditing
             ? showsStockField && (
               <label className="campo">
