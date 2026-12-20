@@ -39,7 +39,7 @@ Un artículo del catálogo. Es lo que se lista, edita, elimina y etiqueta.
 | Campo API | Columna | Tipo | Descripción y reglas |
 |---|---|---|---|
 | `codigo` | `code` | texto, único | Identificador visible. Autogenerado `P-000123` (secuencia `product_code_seq`) o propio desde Excel. Letras, números, `.`, `-`, `_`; máx. 32; se guarda en **MAYÚSCULAS**. |
-| `nombre` | `name` | texto | Obligatorio, máx. 120. Sin caracteres de control ni que empiece con `= + - @` (evita fórmulas en Excel). |
+| `nombre` | `name` | texto | Obligatorio, máx. 120. Sin caracteres de control. Puede empezar con `= + - @` (es texto, nunca se evalúa). |
 | `marca` | `brand` | texto | Obligatorio, máx. 80. Mismas reglas de texto. |
 | — | `name_key`, `brand_key` | texto | `nombre`/`marca` **normalizados** (minúsculas, sin tildes, la ñ se conserva, espacios colapsados). Sirven para buscar y para la regla de unicidad. Los mantiene el backend. |
 | `descripcion` | `description` | texto, nulo | Opcional, máx. 500. Mismas reglas de texto que `nombre`. |

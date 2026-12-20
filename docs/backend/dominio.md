@@ -15,7 +15,7 @@ Qué normaliza y exige:
 | Campo | Regla |
 |---|---|
 | `codigo` | Opcional. `^[A-Za-z0-9._-]{1,32}$`; se pasa a mayúsculas. `PRODUCT_CODE_PATTERN` / `PRODUCT_CODE_RE` se reutilizan en rutas y borrado. |
-| `nombre`, `marca` | Obligatorios; máx. 120 / 80; sin caracteres de control; no pueden empezar con `= + - @` (inyección de fórmulas en Excel). |
+| `nombre`, `marca` | Obligatorios; máx. 120 / 80; sin caracteres de control; pueden empezar con `= + - @` (son texto: SQL siempre parametrizado, exports de ventas con apóstrofe y export de productos como cadena, nunca fórmula). |
 | `descripcion` | Opcional; máx. 500; mismas reglas de texto. |
 | `categoria` | Obligatoria; tiene que ser una categoría existente (se compara sin tildes/mayúsculas y se devuelve con su nombre oficial + `categoria_id`). Se combina libremente con el `tipo`. |
 | `tipo` | Obligatorio: `pesable` o `unitario` (sin importar mayúsculas/tildes). |

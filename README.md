@@ -97,6 +97,23 @@ Empezá por [`docs/README.md`](docs/README.md), que tiene el índice completo. L
 | [`docs/carga-productos.md`](docs/carga-productos.md) · [`docs/etiquetas.md`](docs/etiquetas.md) | Requisitos y reglas de carga de productos y de etiquetas. |
 | [`despliegue/GUIA-INSTALACION.md`](despliegue/GUIA-INSTALACION.md) | Instalación en la PC del cliente. |
 
+## Levantar el proyecto en desarrollo
+
+Desde la raíz del proyecto:
+
+```powershell
+npm run dev
+```
+
+Hace, en orden: verifica que Docker esté activo y que exista `backend/.env` (con `DATABASE_URL`), levanta la base de datos, instala dependencias si falta `node_modules`, aplica las migraciones y arranca la API (`[api]`, http://localhost:3000) y la web (`[web]`, **http://localhost:5173**) en paralelo. No abre el navegador. `Ctrl+C` apaga API y web; la base de datos sigue corriendo.
+
+Si algo falla, avisa en español y sale con error:
+- **Docker apagado:** abrí Docker Desktop, esperá a que inicie y reintentá.
+- **Puerto 3000 o 5173 ocupado:** cerrá lo que lo usa (por ejemplo otro `npm run dev`) y reintentá.
+- **Falta `backend/.env` o `DATABASE_URL`:** copiá `backend/.env.example` a `backend/.env` y completalo (ver [Desarrollo](#desarrollo)). El script nunca lo crea ni lo modifica.
+
+Otros comandos de la raíz: `npm run db:up` / `npm run db:down` (levantar/apagar la base de datos), `npm test` (pruebas del backend) y `npm run build` (compila la web).
+
 ## Desarrollo
 
 Requisitos: **Node.js 24**, **Docker** (solo para la base de datos de desarrollo).
