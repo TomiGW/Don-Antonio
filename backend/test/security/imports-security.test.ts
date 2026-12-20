@@ -62,12 +62,12 @@ describe('seguridad de la carga de archivos', () => {
     expect(res.statusCode).toBeLessThan(500)
   })
 
-  it('fórmulas y payloads tipo CSV-injection en textos ⇒ error de fila, no se almacenan', async () => {
+  it('textos tipo CSV-injection (= + - @) se aceptan como texto literal; no se evalúan', async () => {
     for (const evil of ['=HYPERLINK("http://evil","x")', '+cmd|"/c calc"!A0', '@SUM(1+1)', '-2+3']) {
       const res = await up('f.xlsx', await buildXlsx(sheet(unitRow('A1', { nombre: evil }))))
       expect(res.statusCode).toBe(200)
-      expect(res.json().canContinue, evil).toBe(false)
-      expect(res.json().errors[0]).toMatchObject({ field: 'nombre', code: 'INVALID' })
+      expect(res.json().canContinue, evil).toBe(true)
+      expect(res.json().errors).toEqual([])
     }
   })
 

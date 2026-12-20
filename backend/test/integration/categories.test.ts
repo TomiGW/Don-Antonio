@@ -47,10 +47,10 @@ describe('categorías', () => {
     expect(await names()).toHaveLength(6)
   })
 
-  it('valida el nombre: obligatorio, texto seguro y hasta 40 caracteres', async () => {
+  it('valida el nombre: obligatorio, sin caracteres de control y hasta 40 caracteres', async () => {
     expect((await create({})).json().error.message).toBe("Falta cargar el siguiente dato: 'nombre'.")
     expect((await create({ nombre: '   ' })).json().error.message).toBe("Falta cargar el siguiente dato: 'nombre'.")
-    for (const nombre of ['=1+1', 'a\u0000b', 'x'.repeat(41), 123, true]) {
+    for (const nombre of ['a\u0000b', 'x'.repeat(41), 123, true]) {
       const res = await create({ nombre })
       expect(res.statusCode, String(nombre)).toBe(400)
     }

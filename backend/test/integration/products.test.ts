@@ -134,7 +134,7 @@ describe('productos', () => {
     it('la descripción es opcional', async () => {
       const { codigo } = (await post(unit({ descripcion: undefined }))).json()
       expect((await row(codigo)).description).toBeNull()
-      expect((await post(unit({ nombre: 'Z', descripcion: '=1+1' }))).statusCode).toBe(400)
+      expect((await post(unit({ nombre: 'Z', descripcion: 'a\u0000b' }))).statusCode).toBe(400)
     })
 
     it('rechaza campos desconocidos (incluido stock) y tipos mal formados', async () => {

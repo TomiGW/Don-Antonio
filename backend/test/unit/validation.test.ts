@@ -68,11 +68,11 @@ describe('validateProductInput', () => {
     }
   })
 
-  it('descripción: opcional, recortada y con las mismas reglas de seguridad que los demás textos', () => {
+  it('descripción: opcional, recortada y con las mismas reglas que los demás textos', () => {
     expect((validate(unitario).ok && (validate(unitario) as any).value.descripcion)).toBeNull()
     const r = validate({ ...unitario, descripcion: '  Cremoso, 300 g ' })
     expect(r.ok && r.value.descripcion).toBe('Cremoso, 300 g')
-    for (const bad of ['=1+1', 'a\u0000b', 'x'.repeat(501)]) {
+    for (const bad of ['a\u0000b', 'x'.repeat(501)]) {
       expect(fields(validate({ ...unitario, descripcion: bad }))).toEqual(['descripcion'])
     }
   })
@@ -137,17 +137,25 @@ describe('validateProductInput', () => {
     expect(fields(validate({ ...unitario, es_oferta: 'quizás' }))).toEqual(['es_oferta'])
   })
 
-  it('textos: recorta, limita largo y rechaza fórmulas y caracteres de control', () => {
+  it('textos: recorta, limita largo y rechaza caracteres de control', () => {
     const r = validate({ ...unitario, nombre: '  Queso  ' })
     expect(r.ok && r.value.nombre).toBe('Queso')
-    for (const bad of ['=HYPERLINK("http://x")', '+cmd|calc', '@SUM(A1)', '-2+3', 'a\u0000b', 'x'.repeat(121)]) {
+    for (const bad of ['a\u0000b', 'x'.repeat(121)]) {
       expect(fields(validate({ ...unitario, nombre: bad }))).toEqual(['nombre'])
+    }
+  })
+
+  it('textos que empiezan con = + - @ son válidos y se conservan idénticos (son datos, no fórmulas)', () => {
+    for (const ok of ['=HYPERLINK("http://x")', '+cmd|calc', '@SUM(A1)', '-5% Oferta', '+Queso', "x'); DROP TABLE products;--"]) {
+      const r = validate({ ...unitario, nombre: ok, marca: ok, descripcion: ok, distribuidor: ok })
+      expect(r.ok, ok).toBe(true)
+      if (r.ok) expect([r.value.nombre, r.value.marca, r.value.descripcion, r.value.distribuidor]).toEqual([ok, ok, ok, ok])
     }
   })
 
   it('distribuidor es opcional y se valida como texto', () => {
     expect(validate({ ...unitario, distribuidor: 'Distribuidora Sur' }).ok).toBe(true)
-    expect(fields(validate({ ...unitario, distribuidor: '=1+1' }))).toEqual(['distribuidor'])
+    expect(fields(validate({ ...unitario, distribuidor: 'a\u0007b' }))).toEqual(['distribuidor'])
   })
 
   it('acumula todos los errores en orden estable', () => {

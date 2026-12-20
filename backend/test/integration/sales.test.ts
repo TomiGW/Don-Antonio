@@ -226,6 +226,19 @@ describe('ventas', () => {
       expect(row.getCell(8).value).toBe(100)
     })
 
+    it('seguridad: un producto cuyo nombre es una fórmula queda con apóstrofe (texto) en el export de ventas', async () => {
+      const evil = "=cmd|' /C calc'!A0"
+      const code = await load(unit({ nombre: evil }))
+      expect((await sell({ items: [{ codigo: code, cantidad: 1 }], forma_pago: 'efectivo', pago_cliente: 2000 })).statusCode).toBe(200)
+      const wb = new ExcelJS.Workbook()
+      await wb.xlsx.load((await call('GET', '/api/v1/sales/export')).rawPayload as any)
+      const row = wb.getWorksheet('Ventas')!.getRow(2)
+      for (const c of [3, 4]) {
+        expect(String(row.getCell(c).value).startsWith("'=cmd|")).toBe(true)
+        expect(typeof row.getCell(c).value).toBe('string')
+      }
+    })
+
     it('exige autenticación', async () => {
       expect((await call('GET', '/api/v1/sales/export', undefined, {})).statusCode).toBe(401)
     })
