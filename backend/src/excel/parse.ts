@@ -5,8 +5,8 @@ import { inspectXlsxZip } from './zipcheck.js'
 
 export { ExcelError } from './errors.js'
 
-export const REQUIRED_COLUMNS = ['nombre', 'marca', 'categoria', 'tipo', 'precio', 'precio_100g', 'precio_250g', 'precio_costo', 'cantidad'] as const
-export const OPTIONAL_COLUMNS = ['codigo', 'descripcion', 'distribuidor', 'es_oferta'] as const
+export const REQUIRED_COLUMNS = ['nombre', 'marca', 'categoria', 'tipo', 'precio', 'precio_100g', 'precio_250g', 'cantidad'] as const
+export const OPTIONAL_COLUMNS = ['codigo', 'precio_costo', 'descripcion', 'distribuidor', 'es_oferta'] as const
 const KNOWN = new Set<string>([...REQUIRED_COLUMNS, ...OPTIONAL_COLUMNS])
 const PARSE_TIMEOUT_MS = 30_000
 

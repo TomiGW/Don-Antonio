@@ -34,7 +34,11 @@ export interface ProductInput {
   precio_100g: string | null
   /** Precio cada 250 g (ídem). */
   precio_250g: string | null
-  precio_costo: string
+  /**
+   * Costo (opcional): `undefined` = no informado (producto nuevo -> NULL; existente -> conserva el costo actual),
+   * `null` = el usuario cargó "-" (queda sin costo; en un existente lo borra), string = valor con 2 decimales.
+   */
+  precio_costo?: string | null
   /** Unidades que ingresan (se suman al stock). */
   cantidad: number
   distribuidor: string | null
@@ -186,7 +190,15 @@ export function validateProductInput(
     precio100g = priceField('precio_100g', 'required')
     precio250g = priceField('precio_250g', 'required')
   }
-  const precioCosto = priceField('precio_costo', 'required')
+  // Costo opcional: vacío = undefined (no informado), "-" = null (sin costo), número válido = string.
+  let precioCosto: string | null | undefined
+  if (!isBlank(raw.precio_costo)) {
+    if (typeof raw.precio_costo === 'string' && raw.precio_costo.trim() === '-') precioCosto = null
+    else {
+      const cost = parseMoney(raw.precio_costo)
+      if (cost === null) collector.invalid('precio_costo'); else precioCosto = cost
+    }
+  }
 
   let cantidad = 0
   if (isBlank(raw.cantidad)) collector.missing('cantidad')
@@ -209,7 +221,7 @@ export function validateProductInput(
     ok: true,
     value: {
       codigo, nombre, marca, descripcion, categoria: category!.nombre, categoria_id: category!.id, tipo: tipo!, precio, precio_100g: precio100g, precio_250g: precio250g,
-      precio_costo: precioCosto!, cantidad, distribuidor, es_oferta: esOferta!,
+      precio_costo: precioCosto, cantidad, distribuidor, es_oferta: esOferta!,
     },
   }
 }

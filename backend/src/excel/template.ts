@@ -29,7 +29,7 @@ export interface ExportProduct {
   price_unit: string | number | null
   price_100g: string | number | null
   price_250g: string | number | null
-  cost_price: string | number
+  cost_price: string | number | null
   stock: number
   distributor: string | null
   is_offer: boolean
@@ -126,7 +126,13 @@ async function buildWorkbook(categories: Category[], products: ExportProduct[] |
       type: 'list', allowBlank: true, formulae: ['"Pesable,Unitario"'],
       showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Tipo', error: 'Elegí "Pesable" o "Unitario".',
     }
-    for (let c = COL.precio; c <= COL.costo; c++) {
+    // El costo es opcional: vacío, un número >= 0 o un guion "-" (sin costo).
+    const costAddr = ws.getCell(r, COL.costo).address
+    ws.getCell(r, COL.costo).dataValidation = {
+      type: 'custom', allowBlank: true, formulae: [`OR(${costAddr}="-",AND(ISNUMBER(${costAddr}),${costAddr}>=0))`],
+      showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Costo', error: 'Dejalo vacío, ingresá un número mayor o igual a 0 o un guion "-".',
+    }
+    for (let c = COL.precio; c < COL.costo; c++) {
       ws.getCell(r, c).dataValidation = {
         type: 'decimal', operator: 'greaterThanOrEqual', allowBlank: true, formulae: [0],
         showErrorMessage: true, errorStyle: 'stop', errorTitle: 'Precio', error: 'Ingresá un número mayor o igual a 0.',
@@ -153,7 +159,7 @@ async function buildWorkbook(categories: Category[], products: ExportProduct[] |
     'precio: sirve para los unitarios (precio por unidad) y para los pesables (precio por KILO).',
     `Excepción: los pesables de ${tiered} no usan "precio": completá precio_100g y precio_250g (precio cada 100 g y cada 250 g).`,
     'Si se completan precios que no corresponden, se ignoran: en un pesable de ' + tiered + ' se descarta "precio"; en todos los demás casos se descartan "precio_100g" y "precio_250g".',
-    'costo: obligatorio. cantidad: número entero natural (0 incluido). En los pesables es la cantidad de piezas/unidades en stock.',
+    'costo: opcional; vacío = no se informa (en un producto existente conserva el costo actual); un guion "-" = dejar sin costo. cantidad: número entero natural (0 incluido). En los pesables es la cantidad de piezas/unidades en stock.',
     'distribuidor y es_oferta (TRUE/FALSE) son opcionales.',
     'Ejemplo unitario: P100 | Queso cremoso | La Serenísima | Lacteos | Unitario | Queso para untar 300 g | 1500 | | | 900 | 10 | Distribuidora Sur | FALSE',
     'Ejemplo fiambre pesable (por tramos): P200 | Jamón cocido | Paladini | Fiambres | Pesable | Jamón cocido natural | | 800 | 1900 | 5000 | 3 | Distribuidora Norte | FALSE',

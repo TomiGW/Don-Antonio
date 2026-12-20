@@ -259,11 +259,11 @@ async function insertImportStockEntries(q: Queryable, products: ProductInput[], 
   }
   await q.query(
     `INSERT INTO stock_entries (product_id, distributor_id, delta, unit_cost, source, import_batch_id)
-     SELECT p.id, d.id, t.qty, t.cost::numeric, 'import', $5::uuid
-     FROM unnest($1::text[], $2::int[], $3::text[], $4::text[]) AS t(code, qty, cost, dkey)
+     SELECT p.id, d.id, t.qty, p.cost_price, 'import', $4::uuid
+     FROM unnest($1::text[], $2::int[], $3::text[]) AS t(code, qty, dkey)
      JOIN products p ON p.code = t.code
      LEFT JOIN distributors d ON d.name_key = t.dkey`,
-    [products.map((p) => p.codigo), products.map((p) => p.cantidad), products.map((p) => p.precio_costo),
+    [products.map((p) => p.codigo), products.map((p) => p.cantidad),
      products.map((p) => (p.distribuidor ? normalizeKey(p.distribuidor) : null)), batchId])
 }
 
@@ -323,14 +323,15 @@ function toColumnArrays(products: ProductInput[]) {
   return [
     products.map((p) => p.codigo), products.map((p) => p.nombre), products.map((p) => p.marca),
     products.map((p) => normalizeKey(p.nombre)), products.map((p) => normalizeKey(p.marca)), products.map((p) => p.tipo),
-    products.map((p) => p.precio), products.map((p) => p.precio_100g), products.map((p) => p.precio_250g), products.map((p) => p.precio_costo),
+    products.map((p) => p.precio), products.map((p) => p.precio_100g), products.map((p) => p.precio_250g), products.map((p) => p.precio_costo ?? null),
     products.map((p) => p.cantidad), products.map((p) => p.es_oferta),
     products.map((p) => p.categoria_id), products.map((p) => p.descripcion),
+    products.map((p) => p.precio_costo !== undefined),
   ]
 }
 const UNNEST_PRODUCTS = `unnest($1::text[], $2::text[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[],
-                       $10::text[], $11::int[], $12::bool[], $13::bigint[], $14::text[])
-                       AS t(code, name, brand, nk, bk, kind, pu, p1, p2, cost, qty, offer, cat, descr)`
+                       $10::text[], $11::int[], $12::bool[], $13::bigint[], $14::text[], $15::bool[])
+                       AS t(code, name, brand, nk, bk, kind, pu, p1, p2, cost, qty, offer, cat, descr, cost_set)`
 const INSERT_PRODUCTS_SQL = `
   INSERT INTO products (code, name, brand, name_key, brand_key, kind, price_unit, price_100g, price_250g, cost_price, stock, is_offer,
                         category_id, description, last_entry_at)
@@ -340,7 +341,8 @@ const INSERT_PRODUCTS_SQL = `
 /** Al actualizar también se reactivan los productos eliminados (`deleted_at = NULL`). */
 const UPDATE_PRODUCTS_SQL = `
   UPDATE products p SET name = t.name, brand = t.brand, name_key = t.nk, brand_key = t.bk, kind = t.kind::product_kind,
-         price_unit = t.pu::numeric, price_100g = t.p1::numeric, price_250g = t.p2::numeric, cost_price = t.cost::numeric,
+         price_unit = t.pu::numeric, price_100g = t.p1::numeric, price_250g = t.p2::numeric,
+         cost_price = CASE WHEN t.cost_set THEN t.cost::numeric ELSE p.cost_price END,
          is_offer = t.offer, category_id = t.cat, description = t.descr, stock = p.stock + t.qty,
          last_entry_at = CASE WHEN t.qty > 0 THEN now() ELSE p.last_entry_at END, deleted_at = NULL, updated_at = now()
   FROM ${UNNEST_PRODUCTS} WHERE p.code = t.code`

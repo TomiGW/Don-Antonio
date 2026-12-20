@@ -47,11 +47,13 @@ export async function manualLoad(db: Db, actor: string, raw: Record<string, unkn
     let code: string
     let stock: number
     let action: LoadAction
+    let resultingCost: string | null = input.precio_costo ?? null // costo del producto tras la carga (puede ser NULL)
 
     if (input.codigo) {
       const existing = await repo.findActiveForUpdate(q, input.codigo)
       if (!existing) throw notFound(`El producto '${input.codigo}' no existe.`)
       productId = existing.id
+      if (input.precio_costo === undefined) resultingCost = existing.cost_price // vacío: conserva el costo actual
       code = existing.code
       stock = await repo.updateProductAddStock(q, productId, input)
       action = input.cantidad > 0 ? 'stock_added' : 'updated'
@@ -65,7 +67,7 @@ export async function manualLoad(db: Db, actor: string, raw: Record<string, unkn
 
     if (input.cantidad > 0) {
       const distributorId = await repo.upsertDistributor(q, input.distribuidor)
-      await repo.insertEntry(q, { productId, distributorId, delta: input.cantidad, unitCost: input.precio_costo, source: 'manual' })
+      await repo.insertEntry(q, { productId, distributorId, delta: input.cantidad, unitCost: resultingCost, source: 'manual' })
     }
     await audit(q, actor, action === 'created' ? 'product.create' : 'product.stock_add', { codigo: code, cantidad: input.cantidad })
     return { codigo: code, accion: action, stock }

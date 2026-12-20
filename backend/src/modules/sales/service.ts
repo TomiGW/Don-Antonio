@@ -99,7 +99,7 @@ export async function deleteSale(db: Db, actor: string, code: string) {
     for (const line of lines) {
       if (line.kind !== 'unitario') continue
       // Se bloquea el producto (aunque esté eliminado) para sumar el stock sin carreras.
-      const p = await q.query<{ cost_price: string }>('SELECT cost_price FROM products WHERE id = $1 FOR UPDATE', [line.product_id])
+      const p = await q.query<{ cost_price: string | null }>('SELECT cost_price FROM products WHERE id = $1 FOR UPDATE', [line.product_id])
       await productsRepo.insertEntry(q, {
         productId: line.product_id, distributorId: null, delta: line.quantity, unitCost: p.rows[0]!.cost_price, source: 'sale_reversal',
       })
