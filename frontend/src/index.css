@@ -155,6 +155,11 @@ a { color: inherit; }
 .campo.con-error input, .campo.con-error select, .campo.con-error textarea { border-color: var(--ciruela); background: var(--ciruela-suave); }
 .check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
 .acciones { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+.modal-pie {
+  position: sticky; bottom: 0; z-index: 6; display: flex; flex-direction: column; gap: 8px;
+  background: var(--superficie); padding: 12px 0 4px; box-shadow: 0 -8px 8px -8px rgba(43, 42, 36, .25);
+}
+.modal-pie .error, .modal-pie .exito { margin-bottom: 0; }
 .btn:disabled { opacity: .5; cursor: not-allowed; }
 .btn.peligro { background: var(--ciruela); }
 .btn.peligro-txt { color: var(--ciruela); border-color: var(--ciruela); }
@@ -167,7 +172,7 @@ a { color: inherit; }
 .segmentos button.activo { background: var(--bosque); color: var(--crema); }
 .campo-wrap { position: relative; }
 .sugerencias {
-  list-style: none; margin: 4px 0 0; padding: 6px; position: absolute; left: 0; right: 0; z-index: 5;
+  list-style: none; margin: 4px 0 0; padding: 6px; position: absolute; max-height: 220px; overflow-y: auto; left: 0; right: 0; z-index: 5;
   background: var(--superficie); border: 1px solid var(--linea); border-radius: 12px; box-shadow: 0 6px 18px rgba(43, 42, 36, .18);
 }
 .sugerencias button { width: 100%; text-align: left; border: 0; background: transparent; font: inherit; padding: 9px 10px; border-radius: 8px; cursor: pointer; }
@@ -200,7 +205,8 @@ a { color: inherit; }
 .producto dl { display: grid; gap: 4px; margin: 0; font-size: 14px; }
 .producto dl div { display: flex; justify-content: space-between; gap: 8px; }
 .producto dt { color: var(--apagado); }
-.producto dd { margin: 0; }
+.producto dd { margin: 0; overflow-wrap: anywhere; }
+.producto header .apagado { overflow-wrap: anywhere; }
 .producto footer { display: flex; gap: 8px; margin-top: auto; }
 .etiqueta { font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; }
 .etiqueta.oferta { background: var(--mostaza-suave); color: #6b4a00; }

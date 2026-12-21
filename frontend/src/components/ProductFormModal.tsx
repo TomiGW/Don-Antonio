@@ -265,14 +265,16 @@ export default function ProductFormModal({ producto, onClose }: Props) {
           Es una oferta
         </label>
 
-        {generalError && <div className="error" role="alert">{generalError}</div>}
-        {success && <div className="exito" role="status">{success}</div>}
+        <div className="modal-pie">
+          {generalError && <div className="error" role="alert">{generalError}</div>}
+          {success && <div className="exito" role="status">{success}</div>}
 
-        <div className="acciones">
-          <button type="button" className="btn secundario" onClick={onClose}>{isEditing ? 'Cancelar' : 'Cerrar'}</button>
-          <button type="submit" className="btn" disabled={submitting}>
-            {submitting ? 'Guardando…' : isEditing ? 'Guardar cambios' : existing ? 'Sumar stock' : 'Guardar producto'}
-          </button>
+          <div className="acciones">
+            <button type="button" className="btn secundario" onClick={onClose}>{isEditing ? 'Cancelar' : 'Cerrar'}</button>
+            <button type="submit" className="btn" disabled={submitting}>
+              {submitting ? 'Guardando…' : isEditing ? 'Guardar cambios' : existing ? 'Sumar stock' : 'Guardar producto'}
+            </button>
+          </div>
         </div>
       </form>
     </Modal>

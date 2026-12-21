@@ -74,3 +74,16 @@ src/
 1. Crear `pages/NuevaPantalla.tsx` (usar `PageHead`).
 2. Agregar su flag en `features.ts`, su `<Route>` en `App.tsx` y su entrada en `links` de `Layout.tsx`.
 3. Si necesita datos, crear las funciones en `api/` y reutilizar `api()` de `client.ts`.
+
+## Tests
+Los comandos se corren desde `frontend/`.
+
+| Comando | Qué hace |
+|---|---|
+| `npm test` | Vitest una vez (`vitest run`). |
+| `npm run test:watch` | Vitest en modo watch. |
+| `npm run test:e2e` | Playwright (chromium, 1280x720). Levanta `npm run dev` solo si no está corriendo. |
+
+- **Componentes (Vitest + Testing Library + jsdom):** archivos `src/**/*.test.tsx`. Prueban componentes y hooks de forma aislada, con la interacción de usuario simulada (`@testing-library/user-event`) y matchers de `jest-dom`. Setup en `src/test/setup.ts`; `src/test/smoke.test.tsx` solo comprueba que el entorno anda.
+- **E2E (Playwright):** archivos en `e2e/`. Recorren la interfaz en el navegador con la API mockeada (`page.route`): no requieren backend, credenciales ni datos reales.
+- Primera vez en una máquina: `npx playwright install chromium`. Los reportes (`playwright-report/`, `test-results/`) están en `.gitignore`.

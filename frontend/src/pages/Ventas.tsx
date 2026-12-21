@@ -72,13 +72,15 @@ export default function Ventas() {
       </div>
 
       {aviso && <div className="exito" role="status">{aviso}</div>}
-      {error && <div className="error" role="alert">{error}</div>}
+      {error && (
+        <div className="error" role="alert">
+          {error} {!cargando && <button type="button" className="link" onClick={() => { setCargando(true); void cargar() }}>Reintentar</button>}
+        </div>
+      )}
 
       {cargando ? (
         <div className="card">Cargando…</div>
-      ) : items.length === 0 ? (
-        <div className="card">Todavía no hay ventas. Usá “Nueva venta” para registrar la primera.</div>
-      ) : (
+      ) : items.length > 0 ? (
         <div className="card tabla-wrap">
           <table className="tabla-ventas">
             <thead>
@@ -114,6 +116,8 @@ export default function Ventas() {
             </tbody>
           </table>
         </div>
+      ) : !error && (
+        <div className="card">Todavía no hay ventas. Usá “Nueva venta” para registrar la primera.</div>
       )}
 
       {total > PAGE_SIZE && (

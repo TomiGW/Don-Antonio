@@ -38,3 +38,9 @@ copias_de_seguridad/
 .claude/*
 !.claude/CLAUDE.md
 graphify-out/
+# Frontend
+frontend/dist/
+frontend/playwright-report/
+frontend/test-results/
+playwright-report/
+test-results/

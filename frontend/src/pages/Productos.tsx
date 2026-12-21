@@ -142,15 +142,15 @@ export default function Productos() {
       </div>
 
       {aviso && <div className="exito" role="status">{aviso}</div>}
-      {error && <div className="error" role="alert">{error}</div>}
+      {error && (
+        <div className="error" role="alert">
+          {error} {!cargando && <button type="button" className="link" onClick={() => { setCargando(true); void cargar() }}>Reintentar</button>}
+        </div>
+      )}
 
       {cargando ? (
         <div className="card">Cargando…</div>
-      ) : items.length === 0 ? (
-        <div className="card">
-          {q ? 'No hay productos que coincidan con la búsqueda.' : 'Todavía no hay productos. Usá el botón + para añadir el primero.'}
-        </div>
-      ) : (
+      ) : items.length > 0 ? (
         <div className="grilla">
           {items.map((p) => (
             <article key={p.codigo} className={`card producto${marcados.has(p.codigo) ? ' marcado' : ''}`}>
@@ -186,6 +186,10 @@ export default function Productos() {
               )}
             </article>
           ))}
+        </div>
+      ) : !error && (
+        <div className="card">
+          {q ? 'No hay productos que coincidan con la búsqueda.' : 'Todavía no hay productos. Usá el botón + para añadir el primero.'}
         </div>
       )}
 

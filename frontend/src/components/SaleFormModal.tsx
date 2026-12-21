@@ -179,13 +179,15 @@ export default function SaleFormModal({ onClose }: { onClose: () => void }) {
             : <div className="error">El pago es menor al total.</div>
         )}
 
-        {generalError && <div className="error" role="alert">{generalError}</div>}
+        <div className="modal-pie">
+          {generalError && <div className="error" role="alert">{generalError}</div>}
 
-        <div className="acciones">
-          <button type="button" className="btn secundario" onClick={onClose}>Cancelar</button>
-          <button type="submit" className="btn" disabled={submitting || !listo || !pagoOk}>
-            {submitting ? 'Guardando…' : 'Registrar venta'}
-          </button>
+          <div className="acciones">
+            <button type="button" className="btn secundario" onClick={onClose}>Cancelar</button>
+            <button type="submit" className="btn" disabled={submitting || !listo || !pagoOk}>
+              {submitting ? 'Guardando…' : 'Registrar venta'}
+            </button>
+          </div>
         </div>
       </form>
     </Modal>
