@@ -82,8 +82,14 @@ Los comandos se corren desde `frontend/`.
 |---|---|
 | `npm test` | Vitest una vez (`vitest run`). |
 | `npm run test:watch` | Vitest en modo watch. |
-| `npm run test:e2e` | Playwright (chromium, 1280x720). Levanta `npm run dev` solo si no está corriendo. |
+| `npm run test:e2e` | Playwright proyecto `mock` (chromium, 1280x720), API mockeada. Levanta `npm run dev` solo si no está corriendo. |
+| `npm run test:e2e:real` | Playwright proyecto `real`: contra el backend real de desarrollo (ver abajo). Se saltea con un aviso si faltan `E2E_USER` / `E2E_PASSWORD`. |
 
 - **Componentes (Vitest + Testing Library + jsdom):** archivos `src/**/*.test.tsx`. Prueban componentes y hooks de forma aislada, con la interacción de usuario simulada (`@testing-library/user-event`) y matchers de `jest-dom`. Setup en `src/test/setup.ts`; `src/test/smoke.test.tsx` solo comprueba que el entorno anda.
-- **E2E (Playwright):** archivos en `e2e/`. Recorren la interfaz en el navegador con la API mockeada (`page.route`): no requieren backend, credenciales ni datos reales.
+- **E2E mockeados (Playwright, `e2e/*.spec.ts`):** recorren la interfaz en el navegador con la API mockeada (`page.route`): no requieren backend, credenciales ni datos reales.
+- **E2E contra el backend real (`e2e/real/*.spec.ts`, `npm run test:e2e:real`):** recorren login, alta manual de producto (sugerencias reales), listado/búsqueda, edición, venta, eliminación de la venta y del producto.
+  - Requisitos: backend de desarrollo corriendo en `http://localhost:3000` con su base local (Postgres de `backend/docker-compose.yml`, `127.0.0.1:55432`); Vite lo proxea. Nunca apuntar a una base con datos reales.
+  - Credenciales: variables de entorno `E2E_USER` y `E2E_PASSWORD` (el mismo usuario admin de dev). Se leen solo de `process.env`; no se guardan ni se imprimen. Si faltan, los tests se saltean con ese motivo.
+  - Datos que crea: productos y una venta cuyo nombre empieza con `E2E-<timestamp>` (dos productos "Alfa"/"Beta" por API para tener sugerencias, y uno "Gamma" desde la UI). Limpieza: el propio flujo borra la venta y el producto por la UI, y un `afterAll` borra por API (también si un test falla) solo las ventas con esos productos y los productos con ese prefijo. El borrado es lógico (como el de la app).
+  - Límite de login del backend: 5 intentos por minuto por IP; los tests hacen 3, evitá correrlos en bucle.
 - Primera vez en una máquina: `npx playwright install chromium`. Los reportes (`playwright-report/`, `test-results/`) están en `.gitignore`.
