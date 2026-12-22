@@ -86,7 +86,7 @@ export async function upsertDistributor(q: Queryable, name: string | null): Prom
 /** Agrega un movimiento al libro de stock (`stock_entries`). `delta` es positivo salvo en ajustes manuales. */
 export async function insertEntry(q: Queryable, e: {
   productId: number | string; distributorId: number | null; delta: number; unitCost: string | null
-  source: 'manual' | 'import' | 'adjustment' | 'sale' | 'sale_reversal' | 'whole_unit'; batchId?: string | null
+  source: 'manual' | 'import' | 'adjustment' | 'sale' | 'sale_reversal'; batchId?: string | null
 }) {
   await q.query(
     `INSERT INTO stock_entries (product_id, distributor_id, delta, unit_cost, source, import_batch_id)

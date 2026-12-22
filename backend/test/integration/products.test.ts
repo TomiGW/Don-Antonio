@@ -326,7 +326,7 @@ describe('productos', () => {
     })
   })
 
-  describe('PATCH /products/:code/stock (ajuste manual, solo pesables)', () => {
+  describe('PATCH /products/:code/stock (ajuste manual)', () => {
     const adjust = (code: string, payload: unknown) => app.inject({ method: 'PATCH', url: `/api/v1/products/${code}/stock`, payload: payload as any, headers: auth })
     it('pesable: fija el stock absoluto y registra un movimiento adjustment', async () => {
       const { codigo } = (await post(peso({ cantidad: 5 }))).json()
@@ -342,12 +342,14 @@ describe('productos', () => {
       await adjust(codigo, { stock: 5 })
       expect(await entries(codigo)).toHaveLength(1)
     })
-    it('unitario ⇒ 422 y no cambia nada', async () => {
+    it('unitario: también fija el stock absoluto y registra un movimiento adjustment', async () => {
       const { codigo } = (await post(unit())).json()
       const res = await adjust(codigo, { stock: 1 })
-      expect(res.statusCode).toBe(422)
-      expect(res.json().error.code).toBe('STOCK_ADJUST_NOT_ALLOWED')
-      expect((await row(codigo)).stock).toBe(10)
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toEqual({ codigo, stock: 1 })
+      expect((await row(codigo)).stock).toBe(1)
+      expect((await entries(codigo)).at(-1)).toMatchObject({ source: 'adjustment', delta: -9 })
+      expect(await sumDelta(codigo)).toBe(1)
     })
     it('valores inválidos ⇒ 400; inexistente ⇒ 404', async () => {
       const { codigo } = (await post(peso())).json()

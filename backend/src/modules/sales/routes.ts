@@ -14,6 +14,8 @@ const listQuery = {
     offset: { type: 'string', pattern: '^\\d{1,9}$' },
   },
 }
+/** `devolver_stock` llega como texto (no hay coerción de tipos); si falta, se devuelve el stock. */
+const deleteQuery = { type: 'object', additionalProperties: false, properties: { devolver_stock: { type: 'string', enum: ['true', 'false'] } } }
 const saleParam = { type: 'object', required: ['id'], properties: { id: { type: 'string', pattern: '^V-\\d{1,12}$' } } }
 
 const DEFAULT_PAGE_SIZE = 50
@@ -46,6 +48,8 @@ export async function saleRoutes(app: FastifyInstance, opts: { db: Db }) {
     .header('content-disposition', 'attachment; filename="historial-de-ventas.xlsx"')
     .send(await service.exportSales(db)))
 
-  app.delete('/sales/:id', { schema: { params: saleParam } },
-    async (req) => service.deleteSale(db, req.admin, (req.params as { id: string }).id))
+  app.delete('/sales/:id', { schema: { params: saleParam, querystring: deleteQuery } }, async (req) => {
+    const { devolver_stock } = req.query as { devolver_stock?: 'true' | 'false' }
+    return service.deleteSale(db, req.admin, (req.params as { id: string }).id, devolver_stock !== 'false')
+  })
 }

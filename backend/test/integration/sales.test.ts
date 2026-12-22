@@ -167,6 +167,28 @@ describe('ventas', () => {
       expect((await db.query('SELECT deleted_at FROM sales WHERE code=$1', [id])).rows[0].deleted_at).not.toBeNull()
     })
 
+    it('con devolver_stock=false borra sin tocar el stock ni el libro y lo audita', async () => {
+      const code = await load(unit())
+      const id = (await sell({ items: [{ codigo: code, cantidad: 4 }], forma_pago: 'debito' })).json().id
+      const res = await call('DELETE', `/api/v1/sales/${id}?devolver_stock=false`)
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toEqual({ id, unidades_devueltas: 0 })
+      expect(await stockOf(code)).toBe(6)
+      expect(await ledgerSum(code)).toBe(6)
+      expect((await db.query(`SELECT count(*)::int AS n FROM stock_entries WHERE source='sale_reversal'`)).rows[0]).toMatchObject({ n: 0 })
+      expect((await db.query(`SELECT detail FROM audit_log WHERE action='sale.delete'`)).rows[0]).toMatchObject({ detail: { venta: id, devolver_stock: false } })
+      expect((await call('GET', '/api/v1/sales')).json().total).toBe(0)
+    })
+
+    it('devolver_stock inválido ⇒ 400 y la venta sigue', async () => {
+      const code = await load(unit())
+      const id = (await sell({ items: [{ codigo: code, cantidad: 1 }], forma_pago: 'debito' })).json().id
+      for (const q of ['devolver_stock=no', 'devolver_stock=', 'otro=1'])
+        expect((await call('DELETE', `/api/v1/sales/${id}?${q}`)).statusCode).toBe(400)
+      expect((await call('GET', '/api/v1/sales')).json().total).toBe(1)
+      expect(await stockOf(code)).toBe(9)
+    })
+
     it('no se puede borrar dos veces ni una venta inexistente', async () => {
       const code = await load(unit())
       const id = (await sell({ items: [{ codigo: code, cantidad: 1 }], forma_pago: 'debito' })).json().id
@@ -241,33 +263,6 @@ describe('ventas', () => {
 
     it('exige autenticación', async () => {
       expect((await call('GET', '/api/v1/sales/export', undefined, {})).statusCode).toBe(401)
-    })
-  })
-
-  describe('POST /products/:codigo/reduce-stock', () => {
-    it('baja 1 pieza de un fiambre y lo registra en el libro', async () => {
-      const f = await load(peso())
-      const res = await call('POST', `/api/v1/products/${f}/reduce-stock`)
-      expect(res.statusCode).toBe(200)
-      expect(res.json()).toEqual({ codigo: f, stock: 2 })
-      expect(await stockOf(f)).toBe(2)
-      expect(await ledgerSum(f)).toBe(2)
-      expect((await db.query(`SELECT delta FROM stock_entries WHERE source='whole_unit'`)).rows).toEqual([{ delta: -1 }])
-      expect(Number((await db.query(`SELECT count(*) n FROM audit_log WHERE action='product.whole_unit_sold'`)).rows[0].n)).toBe(1)
-    })
-
-    it('no deja bajar de 0, ni aplica a unitarios, ni a productos inexistentes', async () => {
-      const f = await load(peso({ cantidad: 1 }))
-      expect((await call('POST', `/api/v1/products/${f}/reduce-stock`)).statusCode).toBe(200)
-      expect((await call('POST', `/api/v1/products/${f}/reduce-stock`)).statusCode).toBe(422)
-      const u = await load(unit())
-      expect((await call('POST', `/api/v1/products/${u}/reduce-stock`)).statusCode).toBe(422)
-      expect((await call('POST', '/api/v1/products/NOEXISTE/reduce-stock')).statusCode).toBe(404)
-      expect(await stockOf(u)).toBe(10)
-    })
-
-    it('exige autenticación', async () => {
-      expect((await call('POST', '/api/v1/products/P-000001/reduce-stock', undefined, {})).statusCode).toBe(401)
     })
   })
 })

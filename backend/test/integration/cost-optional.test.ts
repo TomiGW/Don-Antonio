@@ -234,13 +234,12 @@ describe('costo opcional', () => {
       expect(await cost(code)).toBeNull()
     })
 
-    it('venta de un fiambre sin costo, ajuste de stock y reducir stock no rompen', async () => {
+    it('venta de un fiambre sin costo y ajuste de stock no rompen', async () => {
       const f = (await post(noCost(peso()))).json().codigo
       expect((await call('POST', '/api/v1/sales', { items: [{ codigo: f, cantidad: 300 }], forma_pago: 'debito' })).statusCode).toBe(200)
       expect((await call('PATCH', `/api/v1/products/${f}/stock`, { stock: 6 })).statusCode).toBe(200)
-      expect((await call('POST', `/api/v1/products/${f}/reduce-stock`)).statusCode).toBe(200)
-      expect((await row(f)).stock).toBe(5)
-      expect((await db.query(`SELECT unit_cost FROM stock_entries WHERE source IN ('adjustment','whole_unit')`)).rows).toEqual([{ unit_cost: null }, { unit_cost: null }])
+      expect((await row(f)).stock).toBe(6)
+      expect((await db.query(`SELECT unit_cost FROM stock_entries WHERE source='adjustment'`)).rows).toEqual([{ unit_cost: null }])
     })
 
     it('el ajuste de un producto CON costo sigue copiando su costo al libro', async () => {
