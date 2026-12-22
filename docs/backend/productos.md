@@ -18,7 +18,7 @@ Define las 6 rutas y sus schemas JSON; no tiene lógica. Puntos a saber:
 | `suggest(db, texto)` | Hasta 10 coincidencias por nombre (en cualquier parte, sin tildes/mayúsculas) o código (prefijo). Las que **empiezan** con el texto van primero. |
 | `listProducts(db, {q, limit, offset})` | Página de productos activos ordenados por nombre + total; agrega `ultimo_ingreso`. La consulta de la página y la del total se ejecutan en paralelo con el mismo filtro. |
 | `editProduct(db, actor, codigo, cambios)` | Mezcla los datos actuales con los `cambios` y vuelve a validar todo (así nunca queda un producto inválido). Si cambia el `tipo` o la forma del precio (unidad ↔ kilo ↔ tramos de Fiambres), descarta los precios viejos (un precio por unidad no vale como precio por kilo) para que se exijan los nuevos. Un producto viejo sin categoría exige elegir una. No toca el stock (reutiliza la actualización con `cantidad = 0`). |
-| `adjustStock(db, actor, codigo, nuevoStock)` | Solo pesables (422 `STOCK_ADJUST_NOT_ALLOWED` si no). Registra un movimiento `adjustment` con la diferencia (puede ser negativa) y fija el stock. Si no cambió, no hace nada. |
+| `adjustStock(db, actor, codigo, nuevoStock)` | Unitarios y pesables. Registra un movimiento `adjustment` con la diferencia (puede ser negativa) y fija el stock. Si no cambió, no hace nada. |
 | `deleteProducts(db, actor, codes)` | Valida el formato de los códigos, elimina duplicados de la lista y hace el borrado lógico en una sola consulta. Los códigos inexistentes vuelven como `warnings`, no como error. |
 
 Helpers internos: `validatedOrThrow` (400 con detalle por campo) y `translateDuplicate` (convierte la violación del índice único de nombre+marca en 409 `DUPLICATE_PRODUCT`).

@@ -49,7 +49,7 @@ Un artículo del catálogo. Es lo que se lista, edita, elimina y etiqueta.
 | `precio_100g` | `price_100g` | dinero, nulo | Precio cada 100 g. **Solo pesables de una categoría con tramos (Fiambres).** Se aplica a pedidos de menos de 250 g. |
 | `precio_250g` | `price_250g` | dinero, nulo | Precio cada 250 g. Ídem. Se aplica a pedidos de 250 g o más. |
 | `precio_costo` | `cost_price` | dinero | Costo por unidad. Opcional (NULL = sin costo), ≥ 0 si se informa. Al cargar: vacío = no se informa (producto nuevo → NULL; existente → conserva el costo actual); un guion `-` = dejar sin costo (en un existente lo borra). **Riesgo:** al ser NULL, todo cálculo con él (margen, totales, reportes) debe tratar el null explícitamente o dará NaN/0 (ver ESQUEMA_PROYECTO.md §13, "Riesgos y pendientes: costo opcional"). |
-| `stock` | `stock` | entero | Unidades disponibles. Siempre igual a la suma de los `delta` de sus ingresos. Solo lo cambian: ingresos (carga manual/masiva) y el ajuste manual de pesables. |
+| `stock` | `stock` | entero | Unidades disponibles. Siempre igual a la suma de los `delta` de sus ingresos. Lo cambian los ingresos (carga manual/masiva), el ajuste manual y, en los unitarios, las ventas (ver los movimientos). |
 | `es_oferta` | `is_offer` | booleano | Las ofertas pueden repetir nombre+marca de otro producto. |
 | `ultimo_ingreso` | `last_entry_at` | fecha y hora, nulo | Último ingreso con cantidad > 0. Solo aparece en el listado. |
 | — | `deleted_at` | fecha y hora, nulo | Borrado lógico: si tiene valor, el producto está eliminado y no se ve ni se lista. |
@@ -71,19 +71,19 @@ Un artículo del catálogo. Es lo que se lista, edita, elimina y etiqueta.
 | `id` | bigserial | Identificador. |
 | `product_id` | → `products.id` | Producto afectado. |
 | `distributor_id` | → `distributors.id`, nulo | Quién lo vendió (nulo en ajustes). |
-| `delta` | entero | Unidades que se suman (positivas) o, en ajustes manuales, la diferencia (puede ser negativa). Restricción: solo `adjustment` puede ser negativo. |
+| `delta` | entero | Unidades que se suman (positivas) o restan (negativas: ventas y ajustes a la baja). Restricción: `manual` e `import` no pueden ser negativos. |
 | `unit_cost` | dinero ≥ 0, nulo | Costo unitario de ese movimiento (copia el costo del producto; NULL si el producto no tiene costo). |
 | `entered_at` | fecha y hora | Cuándo ingresó. |
-| `source` | `manual` \| `import` \| `adjustment` | Origen: carga manual, carga masiva, o ajuste manual de stock. |
+| `source` | `manual` \| `import` \| `adjustment` \| `sale` \| `sale_reversal` \| `whole_unit` | Origen: carga manual, carga masiva, ajuste manual, venta o borrado de venta (`whole_unit`: solo histórico). |
 | `import_batch_id` | uuid, nulo | Lote de carga masiva que lo generó. |
 
 Un mismo producto puede tener muchos ingresos; se distinguen por distribuidor y fecha/hora (requisito del cliente).
 
-Orígenes (`source`): `manual`, `import` (ingresos, siempre positivos), `adjustment` (ajuste manual de pesables), `sale` (venta de un unitario, negativo), `sale_reversal` (devolución al borrar una venta, positivo) y `whole_unit` (fiambre vendido entero con *Reducir stock*, −1). Solo `manual` e `import` deben ser positivos (restricción `stock_entries_delta_sign`).
+Orígenes (`source`): `manual`, `import` (ingresos, siempre positivos), `adjustment` (ajuste manual de stock), `sale` (venta de un unitario, negativo), `sale_reversal` (devolución al borrar una venta, positivo) y `whole_unit` (histórico: pieza entera dada de baja con la función *Reducir stock*, ya quitada; −1). Solo `manual` e `import` están obligados a no ser negativos (restricción `stock_entries_delta_sign`).
 
 ## Venta (`sales`) y línea de venta (`sale_items`)
 
-Una venta manual, sin facturación (migración `003_sales.sql`). **No se edita**; borrarla es lógico (`deleted_at`) y devuelve al stock las unidades de los unitarios.
+Una venta manual, sin facturación (migración `003_sales.sql`). **No se edita**; borrarla es lógico (`deleted_at`) y, salvo que se elija no hacerlo, devuelve al stock las unidades de los unitarios.
 
 | Campo API | Columna | Descripción y reglas |
 |---|---|---|
@@ -132,7 +132,7 @@ Una fila por acción del administrador, escrita en la misma transacción que el 
 | `action` | Qué pasó (lista abajo). |
 | `detail` | JSON con datos de la acción (código, cantidades, huella del archivo...). Nunca guarda contraseñas ni tokens. |
 
-Acciones: `product.create`, `product.stock_add`, `product.edit`, `product.stock_adjust`, `product.whole_unit_sold`, `product.delete`, `sale.create`, `sale.delete`, `import.dry_run`, `import.commit`, `import.cancel`, `label.print`.
+Acciones: `product.create`, `product.stock_add`, `product.edit`, `product.stock_adjust`, `product.whole_unit_sold` (histórico), `product.delete`, `sale.create`, `sale.delete`, `import.dry_run`, `import.commit`, `import.cancel`, `label.print`.
 
 ## Control de migraciones (`schema_migrations`)
 

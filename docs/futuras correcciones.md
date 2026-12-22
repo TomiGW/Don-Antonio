@@ -164,7 +164,7 @@ Hallazgos de la auditoría de la interfaz que **no se hacen ahora**. Cada ticket
 - Prioridad: media. Tipo: Corrección menor.
 - Archivos: `frontend/src/index.css:70-80`, `:127` (solo `.fab` y `.btn` tienen foco).
 - Reproducir: pasar el mouse sobre cualquier botón o navegar con Tab por el menú lateral, `.icon-btn`, `.link`, `.segmentos button`, `.fab-menu button`, `.sugerencias button`: no hay cambio visible o el foco es poco claro.
-- Corrección: `:hover` y `:active` para `.btn`, `.nav a` y similares, y un `:focus-visible` global (`outline: 3px solid var(--bosque); outline-offset: 2px`; sobre fondo oscuro, usar color claro).
+- Corrección: `:hover` y `:active` para `.btn`, `.nav a` y similares, y un `:focus-visible` global (`outline: 3px solid var(--acento); outline-offset: 2px`; sobre fondo oscuro, usar color claro).
 - Hecho cuando: todo control interactivo muestra hover y foco visibles con teclado.
 
 ### FC-16 "Registrar venta" deshabilitado sin explicación

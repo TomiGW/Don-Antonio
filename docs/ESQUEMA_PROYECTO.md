@@ -137,7 +137,7 @@ Secuencias: product_code_seq → 'P-000123' · sale_code_seq → 'V-000123'
 **`distributors`** — `id`, `name`, `name_key` (único). Se crean solos al cargar stock con un distribuidor nuevo.
 
 **`stock_entries`** (libro de movimientos, **inmutable**; `products.stock = SUM(delta)`) — `id`, `product_id` → products, `distributor_id` → distributors (nulo), `delta` int, `unit_cost` (nulo si el producto no tiene costo), `entered_at`, `source` enum, `import_batch_id` uuid.
-- `source`: `manual` · `import` (ingresos, deben ser ≥0) · `adjustment` (ajuste manual de pesables, puede ser negativo) · `sale` (−, venta de unitario) · `sale_reversal` (+, al borrar venta) · `whole_unit` (−1, "Reducir stock").
+- `source`: `manual` · `import` (ingresos, deben ser ≥0) · `adjustment` (ajuste manual de stock, puede ser negativo) · `sale` (−, venta de unitario) · `sale_reversal` (+, al borrar venta) · `whole_unit` (−1, solo histórico: la función "Reducir stock" se quitó).
 - CHECK `stock_entries_delta_sign`: `manual`/`import` ⇒ `delta ≥ 0`.
 
 **`sales`** — `id`, `code` (`V-000123`, único), `sold_at`, `total`, `payment_method` enum (`efectivo|transferencia|debito`), `amount_paid`, `change_given`, `deleted_at`, `created_at`. CHECK `sales_cash_fields`: efectivo ⇒ `amount_paid ≥ total` y `change = paid − total`; otros ⇒ ambos nulos.
@@ -146,7 +146,7 @@ Secuencias: product_code_seq → 'P-000123' · sale_code_seq → 'V-000123'
 
 **`import_batches`** — `id` uuid (= `batchId`), `status` (`pending→committed|cancelled|expired`), `file_sha256`, `payload` jsonb (filas ya validadas; el commit **no relee el archivo**), `report` jsonb, `expires_at` (30 min), `created_at` (se purgan no confirmados a los 7 días).
 
-**`audit_log`** — `id`, `at`, `actor`, `action`, `detail` jsonb. Acciones: `product.create`, `product.stock_add`, `product.edit`, `product.stock_adjust`, `product.whole_unit_sold`, `product.delete`, `category.create`, `sale.create`, `sale.delete`, `import.dry_run`, `import.commit`, `import.cancel`, `label.print`.
+**`audit_log`** — `id`, `at`, `actor`, `action`, `detail` jsonb. Acciones: `product.create`, `product.stock_add`, `product.edit`, `product.stock_adjust`, `product.whole_unit_sold` (histórico), `product.delete`, `category.create`, `sale.create`, `sale.delete`, `import.dry_run`, `import.commit`, `import.cancel`, `label.print`.
 
 **`schema_migrations`** — `name`, `applied_at`.
 
@@ -168,10 +168,10 @@ Secuencias: product_code_seq → 'P-000123' · sale_code_seq → 'V-000123'
 |---|---|---|
 | **Login** | Usuario/clave → guarda access token en memoria. | `POST /auth/login` |
 | **Dashboard** (`/`) | KPIs 30 días (total vendido, cantidad de ventas, ticket promedio), gráfico de barras diario en SVG propio (tooltip por barra), ranking top 5 por facturación con barra de progreso, botón *Exportar historial completo (Excel)*. Se recarga al evento `ventas-cambiaron`. | `GET /sales/stats`, `GET /sales/export` |
-| **Productos** (`/productos`) | Grilla de tarjetas paginada (24), búsqueda con debounce 300 ms (nombre sin tildes o código prefijo), *Seleccionar varios* + eliminar con confirmación, por tarjeta: **Reducir stock** (solo pesables), **Editar**, **Eliminar**. Muestra precio según forma (unidad / `/kg` / `100 gr · 250 gr`), stock, categoría, tipo, último ingreso, etiqueta "Oferta". | `GET /products`, `DELETE /products`, `POST /products/:codigo/reduce-stock` |
-| **Ventas** (`/ventas`) | Tabla paginada (20) de ventas (id, fecha, productos×cantidad, precio c/u, total, forma de pago, pago/vuelto), **Nueva venta**, **Eliminar** con reconfirmación (devuelve stock de unitarios). | `GET /sales`, `POST /sales`, `DELETE /sales/:id` |
+| **Productos** (`/productos`) | Grilla de tarjetas paginada (24), búsqueda con debounce 300 ms (nombre sin tildes o código prefijo), *Seleccionar varios* + eliminar con confirmación, por tarjeta: botones de ícono **Editar** (lápiz) y **Eliminar** (tacho). Muestra precio según forma (unidad / `/kg` / `100 gr · 250 gr`), stock, categoría, tipo, último ingreso, etiqueta "Oferta". | `GET /products`, `DELETE /products` |
+| **Ventas** (`/ventas`) | Tabla paginada (20) de ventas (id, fecha, productos×cantidad, precio c/u, total, forma de pago, pago/vuelto), **Nueva venta**, **Eliminar** con reconfirmación (si hay unitarios, se elige devolver o no las unidades al stock). | `GET /sales`, `POST /sales`, `DELETE /sales/:id` |
 | **SaleFormModal** | Carrito con autocompletado; unitario → cantidad ≤ stock; pesable → gramos (100–50.000) con precio calculado por el **backend** vía `labels/preview` (única fuente del cálculo); forma de pago; efectivo → "Paga con" y vuelto en vivo. | `GET /products/suggest`, `POST /labels/preview`, `POST /sales` |
-| **ProductFormModal** | Tres modos: **alta**, **sumar stock** (se elige un existente del autocompletado → `POST /products` con `codigo`) y **edición** (PATCH + ajuste de stock si es pesable). Campos de precio dinámicos según tipo/categoría; alta de categoría inline (*+ Nueva categoría*). | `POST /products`, `PATCH /products/:codigo`, `PATCH …/stock`, `GET/POST /categories` |
+| **ProductFormModal** | Tres modos: **alta**, **sumar stock** (se elige un existente del autocompletado → `POST /products` con `codigo`) y **edición** (PATCH + ajuste de stock si se desbloquea el campo, que arranca bloqueado). Campos de precio dinámicos según tipo/categoría; alta de categoría inline (*+ Nueva categoría*). | `POST /products`, `PATCH /products/:codigo`, `PATCH …/stock`, `GET/POST /categories` |
 | **ImportModal** | Flujo de 3 fases: elegir `.xlsx` (con *Descargar plantilla*) → informe del dry-run (filas, nuevos, existentes, unidades; errores bloqueantes y advertencias) → *Continuar* (commit) → resumen. Cancelar descarta el lote. | `GET …/template`, `POST …/dry-run`, `POST …/:batchId/commit`, `DELETE …/:batchId` |
 | **LabelModal** | Elige producto por código o nombre; pesable pide gramos; muestra valor, precio/kg y **vista previa SVG** de la etiqueta; *Imprimir etiqueta*. | `POST /labels/preview`, `POST /labels` |
 | **Modal, PageHead, SuggestionList** | UI compartida. |  |
@@ -207,8 +207,7 @@ Todo requiere `Authorization: Bearer <accessToken>` **salvo** `/auth/login`, `/a
 | `GET /products?q&limit&offset` | Activos, orden alfabético, paginado (≤200). Incluye `ultimo_ingreso`. |
 | `GET /products/suggest?q` | Autocompletado, máx. 10, primero los que **empiezan** con el texto. |
 | `PATCH /products/:codigo` | Edita catálogo (no stock ni código). Si cambia la "forma" del precio, hay que enviar los precios nuevos. |
-| `PATCH /products/:codigo/stock {stock}` | Ajuste manual, **solo pesables** (422 `STOCK_ADJUST_NOT_ALLOWED`). Movimiento `adjustment`. |
-| `POST /products/:codigo/reduce-stock` | Baja 1 pieza entera, **solo pesables** (`REDUCE_STOCK_NOT_ALLOWED`, `NO_STOCK`). Movimiento `whole_unit`. |
+| `PATCH /products/:codigo/stock {stock}` | Ajuste manual (unitarios y pesables), valor absoluto. Movimiento `adjustment`. |
 | `DELETE /products {codes[1..500]}` | Borrado lógico; inexistentes → `warnings`. |
 
 ### Carga masiva (`/imports/products`)
@@ -218,7 +217,7 @@ Todo requiere `Authorization: Bearer <accessToken>` **salvo** `/auth/login`, `/a
 `POST /labels/preview {codigo?|nombre?, peso_g?}` → `{codigo,nombre,tipo,peso_g,precio,precio_kg,svg}` · `POST /labels` → calcula, imprime y audita (502 `PRINTER_ERROR` si falla).
 
 ### Ventas (`/sales`)
-`POST /sales {items:[{codigo,cantidad}], forma_pago, pago_cliente?}` · `GET /sales?limit&offset` · `DELETE /sales/:id` · `GET /sales/stats` · `GET /sales/export`. **No existe PATCH/PUT**: las ventas no se editan.
+`POST /sales {items:[{codigo,cantidad}], forma_pago, pago_cliente?}` · `GET /sales?limit&offset` · `DELETE /sales/:id?devolver_stock=` · `GET /sales/stats` · `GET /sales/export`. **No existe PATCH/PUT**: las ventas no se editan.
 
 ### Salud
 `GET /health` → `{status:"ok", db:"up"}`.
@@ -227,7 +226,7 @@ Todo requiere `Authorization: Bearer <accessToken>` **salvo** `/auth/login`, `/a
 600 req/min/IP global · 5 login/min · 30 etiquetas/min · Excel 2 MB y 5.000 filas · JSON 256 KB · ≤100 ítems por venta · peso 100 g–50 kg · cantidad ≤1.000.000 · precio ≤ 9.999.999,99.
 
 ### Códigos de error principales
-`VALIDATION` 400 · `UNAUTHORIZED`/`INVALID_CREDENTIALS` 401 · `NOT_FOUND` 404 · `DUPLICATE_PRODUCT`/`DUPLICATE_CATEGORY`/`DATA_CHANGED`/`ALREADY_COMMITTED`/`BATCH_CANCELLED`/`BATCH_NOT_PENDING` 409 · `BATCH_EXPIRED` 410 · `PAYLOAD_TOO_LARGE` 413 · `UNSUPPORTED_FILE` 415 · `AMBIGUOUS_PRODUCT`/`STOCK_ADJUST_NOT_ALLOWED`/`REDUCE_STOCK_NOT_ALLOWED`/`NO_STOCK`/`INSUFFICIENT_STOCK`/`MISSING_COLUMN`/`EMPTY_FILE`/`TOO_MANY_ROWS`/`TOO_LARGE_UNCOMPRESSED`/`PARSE_FAILED` 422 · `RATE_LIMITED` 429 · `PRINTER_ERROR` 502 · `INTERNAL` 500.
+`VALIDATION` 400 · `UNAUTHORIZED`/`INVALID_CREDENTIALS` 401 · `NOT_FOUND` 404 · `DUPLICATE_PRODUCT`/`DUPLICATE_CATEGORY`/`DATA_CHANGED`/`ALREADY_COMMITTED`/`BATCH_CANCELLED`/`BATCH_NOT_PENDING` 409 · `BATCH_EXPIRED` 410 · `PAYLOAD_TOO_LARGE` 413 · `UNSUPPORTED_FILE` 415 · `AMBIGUOUS_PRODUCT`/`INSUFFICIENT_STOCK`/`MISSING_COLUMN`/`EMPTY_FILE`/`TOO_MANY_ROWS`/`TOO_LARGE_UNCOMPRESSED`/`PARSE_FAILED` 422 · `RATE_LIMITED` 429 · `PRINTER_ERROR` 502 · `INTERNAL` 500.
 
 ---
 
@@ -254,7 +253,7 @@ Elegir producto → (pesable: gramos) → `POST /labels/preview` devuelve cálcu
 `POST /sales` en **una transacción**: valida forma → bloquea productos `FOR UPDATE` **en orden de código** (evita interbloqueos) → por línea: pesable → valida 100–50.000 g; unitario → valida `cantidad ≤ stock` (422 `INSUFFICIENT_STOCK`) → calcula precio **vigente** con `priceLine` (centavos) → efectivo: valida pago ≥ total y calcula vuelto → inserta `sales` + `sale_items` (snapshots) → **solo para unitarios**: movimiento `sale` (−cantidad) y baja de stock → audit `sale.create`.
 
 ### 7.6 Borrar una venta
-Reconfirmación en el front → `DELETE /sales/:id`: bloquea venta → por cada línea **unitaria** inserta `sale_reversal` (+) y suma stock (aunque el producto esté eliminado) → `deleted_at` → audit. Pesables no se tocan.
+Reconfirmación en el front (devolver o no al stock) → `DELETE /sales/:id?devolver_stock=`: bloquea venta → si se devuelve (por defecto), por cada línea **unitaria** inserta `sale_reversal` (+) y suma stock (aunque el producto esté eliminado) → `deleted_at` → audit. Pesables no se tocan.
 
 ### 7.7 Dashboard
 `GET /sales/stats`: toma "hoy" en hora de Buenos Aires, ventana de 30 días con ceros en días sin ventas, total, cantidad, ticket promedio, serie de 30 puntos y top 5 por facturación (`GROUP BY product_id, kind`).
@@ -281,8 +280,8 @@ Reconfirmación en el front → `DELETE /sales/:id`: bloquea venta → por cada 
 
 ### 8.3 Stock
 - `products.stock` es entero y **siempre igual a la suma de `delta`** del libro.
-- **Unitarios**: suben con ingresos (manual/import), bajan con ventas, vuelven con borrado de venta. **No se ajustan a mano.**
-- **Pesables**: el stock cuenta **piezas/unidades** (no gramos). **Las ventas por peso NO descuentan stock.** Solo cambia con ingresos, **ajuste manual** (edición) o **"Reducir stock"** (−1 pieza entera).
+- **Unitarios**: suben con ingresos (manual/import), bajan con ventas, vuelven con borrado de venta y admiten **ajuste manual** (edición).
+- **Pesables**: el stock cuenta **piezas/unidades** (no gramos). **Las ventas por peso NO descuentan stock.** Solo cambia con ingresos o **ajuste manual** (edición).
 - ⚠️ La documentación dice "fiambres no descuentan stock"; **en el código es para todo producto `pesable`** (cualquier categoría).
 
 ### 8.4 Ventas
@@ -360,8 +359,8 @@ Node 24 + Docker (solo para Postgres 17 en `localhost:55432`). `backend: npm run
 | Tests de frontend | ❌ | |
 
 ### ⚠️ Discrepancias documentación ↔ código a tener en cuenta
-1. **Ventas por peso y stock:** docs dicen "fiambres no descuentan stock"; el código aplica a **todo pesable**. Del mismo modo "Reducir stock" se ofrece a **todo pesable**, no solo a fiambres.
-2. `docs/modelo-de-datos.md` lista `stock_entries.source` con 3 valores en `001_init.sql`, pero `003_sales.sql` agrega `sale`, `sale_reversal`, `whole_unit`; y falta `category.create` en la lista de acciones de auditoría.
+1. **Ventas por peso y stock:** docs dicen "fiambres no descuentan stock"; el código aplica a **todo pesable**.
+2. En `docs/modelo-de-datos.md` falta `category.create` en la lista de acciones de auditoría.
 3. `CONTEXTO_PROYECTO.md` conserva diseño inicial (entidades sugeridas, endpoints) **anterior** a la implementación; la fuente de verdad del modelo es `modelo-de-datos.md` + las migraciones.
 4. El mock de Figma tenía 4 pantallas (Panel, Ventas, **Ingresos de stock**, Productos); se implementaron 3 (sin Ingresos).
 5. En la carga manual los precios que no corresponden se **rechazan** (400), en el Excel se **descartan en silencio**.
@@ -420,7 +419,7 @@ infra/ (solo en feat/infra)   terraform/ modules/{network,compute,database,basti
 
 **Aristas principales:**
 - `Login → AuthContext → api/client → auth` · `api/client ⟲ refresh` (reintento en 401).
-- `Dashboard → sales/stats, sales/export` · `Productos → products(list/delete/reduce-stock)` · `Ventas → sales(list/delete)`.
+- `Dashboard → sales/stats, sales/export` · `Productos → products(list/delete)` · `Ventas → sales(list/delete)`.
 - `AddMenu → {ProductFormModal, ImportModal, LabelModal}` · `Ventas → SaleFormModal`.
 - `ProductFormModal → products(create/patch/stock), categories` · `ImportModal → imports(template/dry-run/commit/cancel)` · `LabelModal → products/suggest, labels(preview/print)` · `SaleFormModal → products/suggest, labels/preview (precio de pesables), sales(create)`.
 - `products/imports/sales/categories → domain/validation, domain/categories` · `labels, sales → domain/labelPrice` · `imports → domain/classify, excel/*` · `labels → printing/tspl → printing/printer → Windows spooler → SCH-370B`.
