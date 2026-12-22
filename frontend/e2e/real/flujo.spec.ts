@@ -130,7 +130,7 @@ test('registrar una venta con ese producto descuenta stock y aparece en Ventas',
 test('eliminar la venta devuelve el stock', async () => {
   await page.getByRole('link', { name: 'Ventas' }).click()
   await page.locator('tr', { hasText: NOMBRE }).getByRole('button', { name: 'Eliminar' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Sí, eliminar venta' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Eliminar y devolver al stock' }).click()
   await expect(page.getByRole('status')).toContainText('eliminada')
   await expect(page.locator('tr', { hasText: NOMBRE })).toHaveCount(0)
 })

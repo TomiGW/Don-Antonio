@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
-import { deleteProducts, downloadExport, listProducts, onProductsChanged, reduceStock, type Producto } from '../api/products'
+import { deleteProducts, downloadExport, listProducts, onProductsChanged, type Producto } from '../api/products'
+import { IconoLapiz, IconoTacho } from '../components/Iconos'
 import Modal from '../components/Modal'
 import PageHead from '../components/PageHead'
 import ProductFormModal from '../components/ProductFormModal'
@@ -34,9 +35,6 @@ export default function Productos() {
   const [confirmar, setConfirmar] = useState<string[] | null>(null)
   const [borrando, setBorrando] = useState(false)
   const [exportando, setExportando] = useState(false)
-  // Fiambre al que se le va a reducir una pieza entera (pide confirmación).
-  const [reduciendo, setReduciendo] = useState<Producto | null>(null)
-  const [procesandoReduccion, setProcesandoReduccion] = useState(false)
 
   // Espera 300 ms tras la última tecla para buscar, y vuelve a la primera página.
   useEffect(() => {
@@ -96,21 +94,6 @@ export default function Productos() {
     } catch (e) {
       setError(errorMessage(e, 'No se pudo exportar los productos.'))
     } finally { setExportando(false) }
-  }
-
-  /** Se vendió una pieza entera del fiambre: baja 1 del stock y queda registrado. */
-  async function reducir() {
-    if (!reduciendo) return
-    setProcesandoReduccion(true)
-    try {
-      const r = await reduceStock(reduciendo.codigo)
-      setAviso(`Stock de ${reduciendo.nombre} reducido: quedan ${r.stock}.`)
-      setReduciendo(null)
-      await cargar()
-    } catch (e) {
-      setError(errorMessage(e, 'No se pudo reducir el stock.'))
-      setReduciendo(null)
-    } finally { setProcesandoReduccion(false) }
   }
 
   const paginas = Math.max(1, Math.ceil(total / PAGE_SIZE))
@@ -177,11 +160,12 @@ export default function Productos() {
               </dl>
               {!seleccionando && (
                 <footer>
-                  {p.tipo === 'pesable' && (
-                    <button className="btn secundario" disabled={p.stock <= 0} onClick={() => setReduciendo(p)}>Reducir stock</button>
-                  )}
-                  <button className="btn secundario" onClick={() => setEditando(p)}>Editar</button>
-                  <button className="btn secundario peligro-txt" onClick={() => setConfirmar([p.codigo])}>Eliminar</button>
+                  <button type="button" className="btn secundario btn-icono" aria-label="Editar" title="Editar" onClick={() => setEditando(p)}>
+                    <IconoLapiz />
+                  </button>
+                  <button type="button" className="btn secundario btn-icono peligro-txt" aria-label="Eliminar" title="Eliminar" onClick={() => setConfirmar([p.codigo])}>
+                    <IconoTacho />
+                  </button>
                 </footer>
               )}
             </article>
@@ -202,21 +186,6 @@ export default function Productos() {
       )}
 
       {editando && <ProductFormModal producto={editando} onClose={() => setEditando(null)} />}
-
-      {reduciendo && (
-        <Modal titulo="Reducir stock" onClose={() => setReduciendo(null)} ancho={440}>
-          <div className="form">
-            <p>
-              ¿Se vendió una pieza entera de <strong>{reduciendo.nombre}</strong>? Se bajará 1 del stock
-              ({reduciendo.stock} → {reduciendo.stock - 1}) y quedará registrado.
-            </p>
-            <div className="acciones">
-              <button className="btn secundario" onClick={() => setReduciendo(null)}>Cancelar</button>
-              <button className="btn" disabled={procesandoReduccion} onClick={reducir}>{procesandoReduccion ? 'Guardando…' : 'Reducir stock'}</button>
-            </div>
-          </div>
-        </Modal>
-      )}
 
       {confirmar && (
         <Modal titulo="Eliminar productos" onClose={() => setConfirmar(null)} ancho={440}>

@@ -134,7 +134,7 @@ export default function LabelModal({ onClose }: { onClose: () => void }) {
           {fieldErrors.codigo && <span className="error">{fieldErrors.codigo}</span>}
         </label>
 
-        <div className="campo-wrap">
+        <div className="campo-wrap sin-recorte">
           <label className={fieldErrors.nombre ? 'campo con-error' : 'campo'}>
             Nombre del producto
             <input

@@ -80,13 +80,9 @@ type ProductoEdit = Partial<Omit<ProductoInput, 'cantidad' | 'distribuidor' | 'd
 export const editProduct = (codigo: string, fields: ProductoEdit) =>
   api<{ codigo: string }>('PATCH', `/products/${encodeURIComponent(codigo)}`, clean(fields))
 
-/** Ajuste manual de stock: solo pesables. */
+/** Ajuste manual de stock: fija el valor absoluto. */
 export const adjustStock = (codigo: string, stock: number) =>
   api<{ codigo: string; stock: number }>('PATCH', `/products/${encodeURIComponent(codigo)}/stock`, { stock })
-
-/** "Reducir stock" de un fiambre: se vendió una pieza entera, baja 1 del stock. */
-export const reduceStock = (codigo: string) =>
-  api<{ codigo: string; stock: number }>('POST', `/products/${encodeURIComponent(codigo)}/reduce-stock`)
 
 /** Borrado lógico de uno o varios productos por código. */
 export const deleteProducts = (codes: string[]) =>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { cantidadLabel, deleteSale, FORMAS_DE_PAGO, listSales, onSalesChanged, notifySalesChanged, type Venta } from '../api/sales'
 import { notifyProductsChanged } from '../api/products'
+import { IconoTacho } from '../components/Iconos'
 import Modal from '../components/Modal'
 import PageHead from '../components/PageHead'
 import SaleFormModal from '../components/SaleFormModal'
@@ -15,9 +16,11 @@ const formaPagoLabel = (v: Venta) => FORMAS_DE_PAGO.find((f) => f.valor === v.fo
 /** Unidades de productos unitarios que volverían al stock si se borra la venta. */
 const unidadesADevolver = (v: Venta) => v.items.filter((i) => i.tipo === 'unitario').reduce((s, i) => s + i.cantidad, 0)
 
+const unidadesLabel = (n: number) => (n === 1 ? '1 unidad' : `${n} unidades`)
+
 /**
  * Historial de ventas (una fila por venta) y alta manual de ventas. Una venta no se edita; para borrarla
- * hay que reconfirmar, y al borrarla las unidades de productos unitarios vuelven al stock.
+ * hay que reconfirmar y, si tiene productos unitarios, elegir si esas unidades vuelven al stock.
  */
 export default function Ventas() {
   const [items, setItems] = useState<Venta[]>([])
@@ -28,7 +31,8 @@ export default function Ventas() {
   const [aviso, setAviso] = useState('')
   const [nueva, setNueva] = useState(false)
   const [confirmar, setConfirmar] = useState<Venta | null>(null)
-  const [borrando, setBorrando] = useState(false)
+  // Borrado en curso: qué botón se apretó.
+  const [borrando, setBorrando] = useState<'devolver' | 'sin-devolver' | null>(null)
 
   const cargar = useCallback(async () => {
     try {
@@ -44,21 +48,26 @@ export default function Ventas() {
   useEffect(() => { void cargar() }, [cargar])
   useEffect(() => onSalesChanged(() => void cargar()), [cargar])
 
-  async function eliminar() {
+  async function eliminar(devolver: boolean) {
     if (!confirmar) return
-    setBorrando(true)
+    const unidades = unidadesADevolver(confirmar)
+    setBorrando(devolver ? 'devolver' : 'sin-devolver')
     try {
-      const r = await deleteSale(confirmar.id)
-      setAviso(`Venta ${r.id} eliminada.` + (r.unidades_devueltas ? ` Se devolvieron ${r.unidades_devueltas} unidades al stock.` : ''))
+      const r = await deleteSale(confirmar.id, devolver)
+      const detalle = r.unidades_devueltas
+        ? ` Se devolvieron al stock: ${unidadesLabel(r.unidades_devueltas)}.`
+        : !devolver && unidades ? ' No se devolvieron unidades al stock.' : ''
+      setAviso(`Venta ${r.id} eliminada.${detalle}`)
       setConfirmar(null)
       notifyProductsChanged()
       notifySalesChanged()
     } catch (e) {
       setError(errorMessage(e, 'No se pudo eliminar la venta.'))
       setConfirmar(null)
-    } finally { setBorrando(false) }
+    } finally { setBorrando(null) }
   }
 
+  const aDevolver = confirmar ? unidadesADevolver(confirmar) : 0
   const paginas = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   return (
@@ -110,7 +119,11 @@ export default function Ventas() {
                     {v.pago_cliente === null ? <span className="apagado">—</span>
                       : <>Pagó {formatMoney(v.pago_cliente)}<br /><span className="apagado">Vuelto {formatMoney(v.vuelto ?? 0)}</span></>}
                   </td>
-                  <td><button className="btn secundario peligro-txt" onClick={() => setConfirmar(v)}>Eliminar</button></td>
+                  <td>
+                    <button type="button" className="btn secundario btn-icono peligro-txt" aria-label="Eliminar" title="Eliminar" onClick={() => setConfirmar(v)}>
+                      <IconoTacho />
+                    </button>
+                  </td>
                 </tr>
               ))}
             </tbody>
@@ -131,16 +144,23 @@ export default function Ventas() {
       {nueva && <SaleFormModal onClose={() => setNueva(false)} />}
 
       {confirmar && (
-        <Modal titulo="Eliminar venta" onClose={() => setConfirmar(null)} ancho={460}>
+        <Modal titulo="Eliminar venta" onClose={() => setConfirmar(null)} ancho={aDevolver > 0 ? 600 : 460}>
           <div className="form">
             <p>
               ¿Seguro que querés eliminar la venta <strong>{confirmar.id}</strong> por {formatMoney(confirmar.total)}?
-              {unidadesADevolver(confirmar) > 0 && <> Se devolverán {unidadesADevolver(confirmar)} unidades al stock.</>}{' '}
+              {aDevolver > 0 && <> Tiene {unidadesLabel(aDevolver)} de productos por unidad: elegí si vuelven al stock.</>}{' '}
               Esta acción no se puede deshacer.
             </p>
             <div className="acciones">
               <button className="btn secundario" onClick={() => setConfirmar(null)}>Cancelar</button>
-              <button className="btn peligro" disabled={borrando} onClick={eliminar}>{borrando ? 'Eliminando…' : 'Sí, eliminar venta'}</button>
+              {aDevolver > 0 && (
+                <button className="btn secundario peligro-txt" disabled={!!borrando} onClick={() => void eliminar(false)}>
+                  {borrando === 'sin-devolver' ? 'Eliminando…' : 'Eliminar sin devolver'}
+                </button>
+              )}
+              <button className="btn peligro" disabled={!!borrando} onClick={() => void eliminar(true)}>
+                {borrando === 'devolver' ? 'Eliminando…' : aDevolver > 0 ? 'Eliminar y devolver al stock' : 'Sí, eliminar venta'}
+              </button>
             </div>
           </div>
         </Modal>

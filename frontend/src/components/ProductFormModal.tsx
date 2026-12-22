@@ -1,11 +1,12 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
 import {
-  adjustStock, editProduct, loadProduct, notifyProductsChanged,
+  adjustStock, editProduct, listProducts, loadProduct, notifyProductsChanged,
   type Producto, type ProductoInput, type Tipo,
 } from '../api/products'
 import { useCategories } from '../hooks/useCategories'
 import { useProductSuggestions } from '../hooks/useProductSuggestions'
 import { errorMessage, formErrorsFrom, withoutKey } from '../utils/apiErrors'
+import { IconoCandado } from './Iconos'
 import Modal from './Modal'
 import SuggestionList from './SuggestionList'
 
@@ -19,6 +20,14 @@ const EMPTY_FORM: ProductoInput = {
   nombre: '', marca: '', categoria: '', tipo: 'unitario', descripcion: '', precio: '', precio_100g: '', precio_250g: '',
   precio_costo: '', cantidad: '', distribuidor: '', es_oferta: false,
 }
+
+/** Mismo tope que acepta el backend en `PATCH /products/:codigo/stock`. */
+const MAX_STOCK = 1_000_000
+/**
+ * Tope del listado al consultar el stock actual. `q` busca en el nombre y en el comienzo del código, así que no hay
+ * garantía de que el código exacto entre en los primeros 200; si no aparece, el stock queda bloqueado con un aviso.
+ */
+const STOCK_LOOKUP_LIMIT = 200
 
 const asText = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n))
 
@@ -38,12 +47,22 @@ function formFromProduct(p: Producto): ProductoInput {
  * Formulario de producto, en tres modos:
  *  - carga nueva (sin `producto`): crea un producto;
  *  - carga sobre un existente (se elige uno del autocompletado): actualiza sus datos y suma stock;
- *  - edición (`producto`): cambia los datos del catálogo y, en pesables, el stock disponible.
+ *  - edición (`producto`): cambia los datos del catálogo y, si se desbloquea el campo, el stock disponible.
  */
 export default function ProductFormModal({ producto, onClose }: Props) {
   const isEditing = !!producto
   const [form, setForm] = useState<ProductoInput>(producto ? formFromProduct(producto) : EMPTY_FORM)
-  const [pesableStock, setPesableStock] = useState(producto ? String(producto.stock) : '')
+  const [stockValue, setStockValue] = useState(producto ? String(producto.stock) : '')
+  // El stock arranca bloqueado en cada apertura para evitar cambios por error.
+  const [stockLocked, setStockLocked] = useState(true)
+  // Stock vigente en el servidor: se vuelve a consultar al desbloquear y es la base de comparación.
+  const [baseStock, setBaseStock] = useState(producto?.stock ?? 0)
+  const [checkingStock, setCheckingStock] = useState(false)
+  const stockRef = useRef<HTMLInputElement>(null)
+  const lockButtonRef = useRef<HTMLButtonElement>(null)
+  // Número de la consulta de stock vigente: descarta respuestas que llegan con el modal ya cerrado.
+  const stockRequest = useRef(0)
+  useEffect(() => () => { stockRequest.current += 1 }, [])
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [generalError, setGeneralError] = useState('')
   const [success, setSuccess] = useState('')
@@ -92,18 +111,58 @@ export default function ProductFormModal({ producto, onClose }: Props) {
     } finally { setAddingCategory(false) }
   }
 
-  /** Guarda los cambios de un producto existente (y el stock si es pesable y cambió). */
+  /**
+   * Antes de desbloquear consulta el stock actual (puede haber cambiado desde que se abrió la lista);
+   * al volver a bloquear se descarta lo escrito.
+   */
+  async function toggleStockLock(original: Producto) {
+    setFieldErrors((prev) => withoutKey(prev, 'stock'))
+    if (!stockLocked) {
+      setStockValue(String(baseStock))
+      setStockLocked(true)
+      return
+    }
+    if (checkingStock) return
+    const request = ++stockRequest.current
+    setCheckingStock(true)
+    try {
+      const { items } = await listProducts({ q: original.codigo, limit: STOCK_LOOKUP_LIMIT })
+      const current = items.find((p) => p.codigo === original.codigo)
+      if (request !== stockRequest.current) return
+      if (!current) throw new Error('producto no encontrado')
+      setBaseStock(current.stock)
+      setStockValue(String(current.stock))
+      setStockLocked(false)
+      // Solo si la persona no se fue a otro campo mientras se consultaba.
+      if (document.activeElement === document.body || document.activeElement === lockButtonRef.current) stockRef.current?.focus()
+    } catch {
+      if (request === stockRequest.current) {
+        setFieldErrors((prev) => ({ ...prev, stock: 'No se pudo consultar el stock actual. Volvé a intentar.' }))
+      }
+    } finally {
+      if (request === stockRequest.current) setCheckingStock(false)
+    }
+  }
+
+  /** Guarda los cambios de un producto existente (y el stock si se desbloqueó y cambió). */
   async function saveEdit(original: Producto) {
+    // Se valida antes de guardar nada, para no dejar el producto a medio actualizar.
+    const stockText = stockValue.trim()
+    const newStock = Number(stockText)
+    if (!stockLocked && (!/^\d+$/.test(stockText) || newStock > MAX_STOCK)) {
+      setFieldErrors({ stock: 'Ingresá un número entero entre 0 y 1.000.000, sin puntos ni comas.' })
+      return
+    }
     await editProduct(original.codigo, {
       nombre: form.nombre, marca: form.marca, categoria: form.categoria, tipo: form.tipo, descripcion: form.descripcion?.trim() ? form.descripcion : null,
       precio_costo: form.precio_costo, es_oferta: form.es_oferta,
       ...(usesTiers ? { precio_100g: form.precio_100g, precio_250g: form.precio_250g } : { precio: form.precio }),
     })
-    const newStock = Number(pesableStock)
-    if (original.tipo === 'pesable' && isWeighable && pesableStock !== '' && newStock !== original.stock) {
-      await adjustStock(original.codigo, newStock)
+    try {
+      if (!stockLocked && newStock !== baseStock) await adjustStock(original.codigo, newStock)
+    } finally {
+      notifyProductsChanged() // los datos ya se guardaron, aunque falle el ajuste
     }
-    notifyProductsChanged()
     onClose()
   }
 
@@ -153,7 +212,6 @@ export default function ProductFormModal({ producto, onClose }: Props) {
   )
 
   const title = producto ? `Editar producto ${producto.codigo}` : 'Añadir un nuevo producto'
-  const showsStockField = isEditing && producto.tipo === 'pesable' && isWeighable
 
   return (
     <Modal titulo={title} onClose={onClose}>
@@ -250,12 +308,27 @@ export default function ProductFormModal({ producto, onClose }: Props) {
 
         <div className="fila">
           {textField('precio_costo', 'Precio del costo (opcional)', { inputMode: 'text', placeholder: "Vacío = no se informa; '-' = sin costo" })}
-          {isEditing
-            ? showsStockField && (
-              <label className="campo">
-                Stock disponible
-                <input value={pesableStock} inputMode="numeric" onChange={(e) => setPesableStock(e.target.value)} />
-              </label>
+          {producto
+            ? (
+              <div className={fieldErrors.stock ? 'campo con-error' : 'campo'}>
+                <label htmlFor="stock-disponible">Stock disponible</label>
+                <div className="campo-candado">
+                  <input
+                    id="stock-disponible" name="stock" ref={stockRef} value={stockValue} readOnly={stockLocked}
+                    inputMode="numeric" autoComplete="off" aria-invalid={!!fieldErrors.stock}
+                    onChange={(e) => { setStockValue(e.target.value); setFieldErrors((prev) => withoutKey(prev, 'stock')) }}
+                  />
+                  <button
+                    ref={lockButtonRef} type="button" className="candado" onClick={() => void toggleStockLock(producto)}
+                    disabled={checkingStock} aria-busy={checkingStock}
+                    aria-label={stockLocked ? 'Desbloquear stock' : 'Bloquear stock'}
+                    title={stockLocked ? 'Desbloquear para editar el stock' : 'Bloquear y volver al stock original'}
+                  >
+                    <IconoCandado abierto={!stockLocked} />
+                  </button>
+                </div>
+                {fieldErrors.stock && <span className="error">{fieldErrors.stock}</span>}
+              </div>
             )
             : textField('cantidad', 'Cantidad ingresada', { inputMode: 'numeric' })}
         </div>
