@@ -117,3 +117,53 @@ for (const tema of ['claro', 'oscuro'] as const) {
     })
   })
 }
+
+/** Controles y rótulos de los formularios de cálculo que se salen de su marco (vacío = todo adentro). */
+const fueraDelMarco = (page: Page) => page.evaluate(() =>
+  [...document.querySelectorAll('.card.form, .bloque, .form-producto')].flatMap((marco) => {
+    const m = marco.getBoundingClientRect()
+    if (!m.width) return []
+    const s = getComputedStyle(marco)
+    const izq = m.left + parseFloat(s.paddingLeft)
+    const der = m.right - parseFloat(s.paddingRight)
+    return [...marco.querySelectorAll('.campo, .campo > label, .campo input, .campo select')].flatMap((el) => {
+      const r = el.getBoundingClientRect()
+      const sobra = Math.max(izq - r.left, r.right - der)
+      return r.width && sobra > 0.5 ? [`${el.textContent || el.getAttribute('name')}: ${Math.round(sobra)} px`] : []
+    })
+  }))
+
+for (const ancho of [1280, 1024, 900, 768, 375, 320]) {
+  test(`${ancho} px: los campos de cálculo no se salen del marco`, async ({ page }) => {
+    await page.setViewportSize({ width: ancho, height: 800 })
+    await mockApi(page, { productos: [JAMON], sugeridos: [JAMON] })
+    await page.goto('/calculadora')
+    await elegirJamon(page)
+    expect.soft(await fueraDelMarco(page), 'producto cargado').toEqual([])
+    await page.getByRole('button', { name: 'Producto suelto' }).click()
+    for (const forma of ['Por unidad', 'Por kilo', 'Fiambre']) {
+      await page.getByRole('button', { name: forma }).click()
+      expect.soft(await fueraDelMarco(page), forma).toEqual([])
+    }
+    await page.getByRole('textbox', { name: 'Costo de la pieza entera' }).fill('20000')
+    await page.getByRole('textbox', { name: 'Peso de la pieza, en kg' }).fill('4')
+    await page.getByRole('textbox', { name: '% de ganancia: menos de 250 g' }).fill('60')
+    await page.getByRole('textbox', { name: '% de ganancia: llevando 250 g o más' }).fill('30')
+    await page.getByRole('button', { name: 'Usar el calculado' }).click()
+    await expect(page.getByRole('dialog').getByRole('heading', { name: 'Costo y ganancia' })).toBeAttached()
+    expect.soft(await fueraDelMarco(page), 'formulario de producto').toEqual([])
+  })
+}
+
+for (const ancho of [1280, 375, 320]) {
+  test(`${ancho} px: una categoría de 40 caracteres no desborda el formulario de edición`, async ({ page }) => {
+    const larga = 'Fiambres y embutidos artesanales del sur' // 40 caracteres, el máximo
+    await page.setViewportSize({ width: ancho, height: 800 })
+    await mockApi(page, { productos: [prod(1, { categoria: larga, tipo: 'pesable' })] })
+    await page.route('**/api/v1/categories', (route) => route.fulfill({ json: { items: [{ id: 3, nombre: larga, tramos: false }] } }))
+    await page.goto('/productos')
+    await page.getByRole('button', { name: 'Editar' }).first().click()
+    await expect(page.getByRole('dialog').getByLabel('Categoría', { exact: true })).toHaveValue(larga)
+    expect(await fueraDelMarco(page)).toEqual([])
+  })
+}

@@ -22,19 +22,19 @@ interface Props {
 export default function CamposCalculo({ modalidad, pesable, valores, errores, erroresServidor = {}, onChange, guardado }: Props) {
   const uid = useId()
 
-  const campo = (key: CampoCalculo, label: string, help?: string, inputMode: 'decimal' | 'text' = 'decimal') => {
+  const campo = (key: CampoCalculo, label: string, placeholder: string, help?: string, inputMode: 'decimal' | 'text' = 'decimal') => {
     const error = erroresServidor[key] || errores[key]
     const describedBy = [help ? `${uid}-${key}-ayuda` : '', error ? `${uid}-${key}-error` : ''].filter(Boolean).join(' ')
     return (
       <div className={error ? 'campo con-error' : 'campo'}>
         <label htmlFor={`${uid}-${key}`}>{label}</label>
         <input
-          id={`${uid}-${key}`} name={key} value={valores[key]} inputMode={inputMode} autoComplete="off"
+          id={`${uid}-${key}`} name={key} value={valores[key]} inputMode={inputMode} autoComplete="off" placeholder={placeholder}
           aria-invalid={!!error} aria-describedby={describedBy || undefined}
           onChange={(e) => onChange(key, e.target.value)}
         />
-        {help && <span className="ayuda" id={`${uid}-${key}-ayuda`}>{help}</span>}
         {error && <span className="error" id={`${uid}-${key}-error`}>{error}</span>}
+        {help && <span className="ayuda" id={`${uid}-${key}-ayuda`}>{help}</span>}
       </div>
     )
   }
@@ -53,22 +53,24 @@ export default function CamposCalculo({ modalidad, pesable, valores, errores, er
 
   return (
     <>
-      {pesable
-        ? campo('precio_costo', 'Costo de la pieza entera', `Lo que pagaste por una pieza, no por el kilo. ${AYUDA_COSTO}`, 'text')
-        : campo('precio_costo', 'Costo por unidad', `Lo que te cuesta una unidad. ${AYUDA_COSTO}`, 'text')}
       <div className="aviso" role="status">{aviso}</div>
-      {!pesable && campo('margen_pct', '% de ganancia sobre el costo')}
+      {pesable
+        ? campo('precio_costo', 'Costo de la pieza entera', 'Ej.: 20000', `Lo que pagaste por una pieza, no por el kilo. ${AYUDA_COSTO}`, 'text')
+        : campo('precio_costo', 'Costo por unidad', 'Ej.: 900', `Lo que te cuesta una unidad. ${AYUDA_COSTO}`, 'text')}
+      {!pesable && campo('margen_pct', '% de ganancia sobre el costo', 'Ej.: 40')}
       {pesable && (
         <div className="fila">
-          {campo('peso_pieza_kg', 'Peso de la pieza, en kg')}
-          {campo('merma_pct', 'Merma, en % (lo que se pierde)')}
+          {campo('peso_pieza_kg', 'Peso de la pieza, en kg', 'Ej.: 4')}
+          {campo('merma_pct', 'Merma, en % (lo que se pierde)', '0')}
         </div>
       )}
-      {modalidad === 'kilo' && campo('margen_kg_pct', '% de ganancia sobre el costo')}
+      {modalidad === 'kilo' && campo('margen_kg_pct', '% de ganancia sobre el costo', 'Ej.: 40')}
       {modalidad === 'tramos' && (
         <>
-          {campo('margen_menor_250_pct', '% de ganancia: menos de 250 g')}
-          {campo('margen_desde_250_pct', '% de ganancia: llevando 250 g o más', 'Es el descuento por llevar un cuarto o más.')}
+          <div className="fila">
+            {campo('margen_menor_250_pct', '% de ganancia: menos de 250 g', 'Ej.: 60')}
+            {campo('margen_desde_250_pct', '% de ganancia: llevando 250 g o más', 'Ej.: 30', 'Es el descuento por llevar un cuarto o más.')}
+          </div>
           <div className="aviso" role="status">
             {menor !== null && desde !== null && desde > menor && 'El % llevando 250 g o más es mayor que el de menos de 250 g. Revisá los dos.'}
           </div>

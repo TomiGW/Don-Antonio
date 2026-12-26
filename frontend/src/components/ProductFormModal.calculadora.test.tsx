@@ -105,7 +105,7 @@ describe('"Usar el calculado" y la independencia entre costo y precios', () => {
     await escribir(COSTO_U, '900')
     await escribir(PCT, '30')
     await waitFor(() => expect(usar()).toBeEnabled(), espera)
-    expect(texto()).toContain(`${pesos(1170)} por unidad`)
+    expect(texto()).toContain(`Cada unidad${pesos(1170)}`)
     expect(input('Precio de venta')).toHaveValue('')
     await user.click(usar())
     expect(input('Precio de venta')).toHaveValue('1170')
@@ -125,7 +125,7 @@ describe('"Usar el calculado" y la independencia entre costo y precios', () => {
     await escribir('Precio de venta', '2000')
     expect(input(COSTO_U)).toHaveValue('900')
     await escribir(COSTO_U, '1000')
-    await waitFor(() => expect(texto()).toContain(`${pesos(1300)} por unidad`), espera)
+    await waitFor(() => expect(texto()).toContain(`Cada unidad${pesos(1300)}`), espera)
     expect(input('Precio de venta')).toHaveValue('2000')
   })
 
@@ -196,7 +196,7 @@ describe('preview: respuesta vieja, error y reintento', () => {
     expect(usar()).toBeDisabled()
     await act(async () => pendientes[1]!.ok(previewSimulado(pendientes[1]!.req)))
     await act(async () => pendientes[0]!.ok(previewSimulado(pendientes[0]!.req)))
-    expect(texto()).toContain(`${pesos(1300)} por unidad`)
+    expect(texto()).toContain(`Cada unidad${pesos(1300)}`)
     expect(texto()).not.toContain(pesos(1170))
   })
 
@@ -238,10 +238,10 @@ describe('avisos (ninguno bloquea)', () => {
     expect(vi.mocked(loadProduct).mock.calls[0]![0]).toMatchObject({ precio: '3250', precio_costo: '26000' })
   })
 
-  it('costo por encima del precio: "Pérdida" sin bloquear', async () => {
+  it('costo por encima del precio: "perdés" sin bloquear', async () => {
     const { escribir } = await abrir(pan())
     await escribir(COSTO_P, '50000')
-    await screen.findByText(/^Pérdida: 35%/, undefined, espera)
+    await screen.findByText(/^Con tu precio perdés 35%/, undefined, espera)
     expect(screen.getByRole('dialog')).toHaveTextContent('Podés guardar igual.')
     expect(screen.getByRole('button', { name: 'Guardar cambios' })).toBeEnabled()
   })
@@ -280,7 +280,7 @@ describe('avisos (ninguno bloquea)', () => {
   it('producto sin costo: lo dice y no muestra ganancia', async () => {
     await abrir(pan({ precio_costo: null }))
     expect(screen.getByRole('dialog')).toHaveTextContent('Este producto está sin costo, así que no hay precio sugerido.')
-    expect(texto()).not.toMatch(/ganás|Pérdida/)
+    expect(texto()).not.toMatch(/ganás|perdés/)
   })
 })
 

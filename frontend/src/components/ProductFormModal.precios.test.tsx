@@ -145,3 +145,42 @@ describe('edición: aviso de precio por 250 gr o más', () => {
     expect(onClose).toHaveBeenCalledOnce()
   })
 })
+
+describe('importes con decimales: se ven con coma y se envían como se recibieron', () => {
+  const conDecimales = producto({ nombre: 'Pan', categoria: 'Panificados', precio: 1170.5, precio_costo: 900.25 })
+  const esperado = { precio: '1170.5', precio_costo: '900.25' }
+
+  async function editar() {
+    const user = userEvent.setup()
+    const onClose = vi.fn()
+    render(<ProductFormModal producto={conDecimales} onClose={onClose} />)
+    await screen.findByRole('option', { name: 'Panificados' })
+    expect(input('Precio de venta')).toHaveValue('1170,50')
+    expect(input('Costo por unidad')).toHaveValue('900,25')
+    return { user, onClose }
+  }
+
+  it('cerrar sin tocar nada no pregunta', async () => {
+    const { user, onClose } = await editar()
+    await user.click(screen.getByRole('button', { name: 'Cancelar' }))
+    expect(onClose).toHaveBeenCalled()
+    expect(screen.queryByRole('dialog', { name: '¿Cerrar sin guardar?' })).not.toBeInTheDocument()
+  })
+
+  it('al guardar la edición van con punto', async () => {
+    const { user } = await editar()
+    await user.click(screen.getByRole('button', { name: 'Guardar cambios' }))
+    expect(editProduct).toHaveBeenCalledWith(conDecimales.codigo, expect.objectContaining(esperado))
+  })
+
+  it('al sumar stock a un existente van con punto', async () => {
+    vi.mocked(suggestProducts).mockResolvedValue({ items: [conDecimales] })
+    const { user } = await alta()
+    await user.type(screen.getByLabelText('Nombre del producto'), 'Pan')
+    await user.click(await screen.findByRole('option', { name: /Pan.*stock/ }))
+    expect(input('Precio de venta')).toHaveValue('1170,50')
+    await user.type(input('Cantidad ingresada'), '2')
+    await user.click(screen.getByRole('button', { name: 'Sumar stock' }))
+    expect(loadProduct).toHaveBeenCalledWith(expect.objectContaining(esperado), conDecimales.codigo)
+  })
+})

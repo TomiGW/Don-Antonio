@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { Calculo } from '../hooks/usePricePreview'
-import { CADA_100_G, numeroATexto, PRECIOS_DE, preciosSugeridos } from '../utils/calculo'
+import { numeroATexto, PRECIOS_DE, preciosSugeridos } from '../utils/calculo'
 import { formatMoney } from '../utils/format'
 
 interface Props {
@@ -11,12 +11,14 @@ interface Props {
   bloqueado?: boolean
   onUsar: () => void
   ayuda?: ReactNode
+  /** Encabezado propio; el panel ya tiene el suyo. */
+  conTitulo?: boolean
 }
 
-const ROTULOS = { unidad: { precio: 'por unidad' }, kilo: { precio: 'por kilo' }, tramos: { precio_100g: 'Menos de 250 g', precio_250g: '250 g o más' } }
+const ROTULOS = { precio_100g: 'menos de 250 g', precio_250g: 'llevando 250 g o más' }
 
 /** Precio sugerido (calculado por el servidor) y el botón "Usar el calculado". */
-export default function PrecioSugerido({ calculo, yaUsado, bloqueado = false, onUsar, ayuda }: Props) {
+export default function PrecioSugerido({ calculo, yaUsado, bloqueado = false, onUsar, ayuda, conTitulo = false }: Props) {
   const { modalidad, evaluacion, preview } = calculo
   const { data, pending, error, retry } = preview
   const sugeridos = preciosSugeridos(modalidad, data)
@@ -27,23 +29,31 @@ export default function PrecioSugerido({ calculo, yaUsado, bloqueado = false, on
 
   return (
     <div className="sugerido">
+      {conTitulo && <h4>Precio sugerido</h4>}
       <div className="sugerido-importes" aria-live="polite">
         {pesable && calculo.costoBase !== null && evaluacion.peso !== null && (
-          <p>
+          <p className="detalle">
             De la pieza vendés {numeroATexto(evaluacion.peso * (1 - evaluacion.merma / 100), 3)} kg:
             cada kilo te cuesta {formatMoney(calculo.costoBase)}.
           </p>
         )}
-        {evaluacion.usaCostoGuardado && <p className="apagado">Se usa el costo guardado: {formatMoney(evaluacion.costo!)}.</p>}
-        {evaluacion.falta ? <p className="apagado">{evaluacion.falta}</p> : pending && <p className="apagado">Calculando…</p>}
-        {!evaluacion.falta && sugeridos.map(({ clave, valor }) => (modalidad === 'tramos' ? (
-          <div key={clave}>
-            <p>{ROTULOS.tramos[clave as 'precio_100g' | 'precio_250g']}: <strong>{formatMoney(valor)}</strong> {CADA_100_G}</p>
-            <p className="ayuda">Equivale a {formatMoney(valor * 10)} el kilo (referencia, no es lo que se cobra)</p>
-          </div>
-        ) : (
-          <p key={clave}><strong>{formatMoney(valor)}</strong> {ROTULOS[modalidad!].precio}</p>
-        )))}
+        {evaluacion.usaCostoGuardado && <p className="detalle">Se usa el costo guardado: {formatMoney(evaluacion.costo!)}.</p>}
+        {evaluacion.falta ? <p className="sugerido-vacio">{evaluacion.falta}</p> : pending && <p className="sugerido-vacio">Calculando…</p>}
+        {!evaluacion.falta && sugeridos.length > 0 && (
+          <dl>
+            {sugeridos.map(({ clave, valor }) => (
+              <div key={clave}>
+                {clave === 'precio'
+                  ? <dt>{modalidad === 'unidad' ? 'Cada unidad' : 'El kilo'}</dt>
+                  : <dt>Cada 100 g<small>{ROTULOS[clave]}</small></dt>}
+                <dd>
+                  {formatMoney(valor)}
+                  {clave !== 'precio' && <small>El kilo: {formatMoney(valor * 10)}</small>}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        )}
         {unSoloMargen && <p className="apagado">Falta un % de ganancia para sugerir los dos precios de 100 g.</p>}
         {!evaluacion.falta && !!data?.fuera_de_rango.length && <p className="error">El precio calculado supera el máximo permitido.</p>}
       </div>

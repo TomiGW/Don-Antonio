@@ -51,15 +51,25 @@ const MISSING_MESSAGES: Record<string, string> = {
 /** Para comparar el formulario con lo ya guardado: los textos, sin espacios de los bordes. */
 const comparable = (value: unknown) => (typeof value === 'string' ? value.trim() : value)
 
-const asText = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n))
+const IMPORTES = ['precio', 'precio_100g', 'precio_250g', 'precio_costo'] as const
+
+/** En pantalla los importes llevan coma; uno que sigue como estaba guardado se envía igual que se recibió (con punto). */
+function importesComoGuardados(form: ProductoInput, p: Producto | null): ProductoInput {
+  const out = { ...form }
+  for (const campo of IMPORTES) {
+    const n = p?.[campo]
+    if (n !== null && n !== undefined && out[campo] === numeroATexto(n)) out[campo] = String(n)
+  }
+  return out
+}
 
 /** Precarga el formulario con los datos de un producto (cantidad y distribuidor quedan vacíos: son del nuevo ingreso). */
 function formFromProduct(p: Producto): ProductoInput {
-  const { precio_costo: _costo, margen_pct: _margen, ...pieza } = datosDe(p)
+  const { margen_pct: _margen, ...calculo } = datosDe(p)
   return {
-    ...pieza,
-    nombre: p.nombre, marca: p.marca, categoria: p.categoria ?? '', tipo: p.tipo, descripcion: p.descripcion ?? '', precio: asText(p.precio),
-    precio_100g: asText(p.precio_100g), precio_250g: asText(p.precio_250g), precio_costo: asText(p.precio_costo), cantidad: '', distribuidor: '', es_oferta: p.es_oferta,
+    ...calculo,
+    nombre: p.nombre, marca: p.marca, categoria: p.categoria ?? '', tipo: p.tipo, descripcion: p.descripcion ?? '', precio: numeroATexto(p.precio),
+    precio_100g: numeroATexto(p.precio_100g), precio_250g: numeroATexto(p.precio_250g), cantidad: '', distribuidor: '', es_oferta: p.es_oferta,
   }
 }
 
@@ -282,10 +292,11 @@ export default function ProductFormModal({ producto, inicial, onClose }: Props) 
       setFieldErrors({ stock: 'Ingresá un número entero entre 0 y 1.000.000, sin puntos ni comas.' })
       return
     }
+    const envio = importesComoGuardados(form, original)
     await editProduct(original.codigo, {
       nombre: form.nombre, marca: form.marca, categoria: form.categoria, tipo: form.tipo, descripcion: form.descripcion?.trim() ? form.descripcion : null,
-      precio_costo: form.precio_costo, es_oferta: form.es_oferta,
-      ...(usesTiers ? { precio_100g: form.precio_100g, precio_250g: form.precio_250g } : { precio: form.precio }),
+      precio_costo: envio.precio_costo, es_oferta: form.es_oferta,
+      ...(usesTiers ? { precio_100g: envio.precio_100g, precio_250g: envio.precio_250g } : { precio: envio.precio }),
       ...datosPiezaAEnviar(modalidad, form, baseline),
     })
     setBaseMargen(margen.trim())
@@ -300,7 +311,7 @@ export default function ProductFormModal({ producto, inicial, onClose }: Props) 
 
   /** Crea el producto o suma stock al existente elegido, y deja el formulario listo para otra carga. */
   async function saveLoad() {
-    const sinPieza = { ...form }
+    const sinPieza = importesComoGuardados(form, existing)
     for (const campo of CAMPOS_PIEZA) delete sinPieza[campo]
     const result = await loadProduct(
       { ...sinPieza, ...datosPiezaAEnviar(modalidad, form, baseline), ...(usesTiers ? { precio: '' } : { precio_100g: '', precio_250g: '' }) },
@@ -352,8 +363,8 @@ export default function ProductFormModal({ producto, inicial, onClose }: Props) 
           inputMode={extra.inputMode}
           autoComplete="off"
         />
-        {extra.help && <span className="ayuda" id={helpId}>{extra.help}</span>}
         {errorText(key)}
+        {extra.help && <span className="ayuda" id={helpId}>{extra.help}</span>}
       </div>
     )
   }
@@ -363,7 +374,7 @@ export default function ProductFormModal({ producto, inicial, onClose }: Props) 
   return (
     <>
       <Modal titulo={title} onClose={requestClose} bloqueado={submitting}>
-        <form className="form" ref={formRef} onSubmit={onSubmit} noValidate>
+        <form className="form form-producto" ref={formRef} onSubmit={onSubmit} noValidate>
           {/* Las regiones `status` existen vacías para que el lector de pantalla anuncie el texto cuando aparece. */}
           <div className="aviso" role="status">
             {existing && (
@@ -395,7 +406,7 @@ export default function ProductFormModal({ producto, inicial, onClose }: Props) 
             />
           </div>
 
-          {isEditing ? textField('marca', 'Marca') : (
+          {isEditing ? <div className="fila">{textField('marca', 'Marca')}</div> : (
             <div className="fila">
               {textField('marca', 'Marca')}
               {textField('distribuidor', 'Distribuidor')}
@@ -453,12 +464,14 @@ export default function ProductFormModal({ producto, inicial, onClose }: Props) 
 
           <section className="bloque" aria-labelledby={`${uid}-costo-titulo`}>
             <h3 id={`${uid}-costo-titulo`}>Costo y ganancia</h3>
-            <CamposCalculo
-              modalidad={modalidad} pesable={isWeighable} valores={datosCalculo} errores={calculo.evaluacion.errores}
-              erroresServidor={fieldErrors} onChange={setCalculo} guardado={guardado}
-            />
+            <div className="form">
+              <CamposCalculo
+                modalidad={modalidad} pesable={isWeighable} valores={datosCalculo} errores={calculo.evaluacion.errores}
+                erroresServidor={fieldErrors} onChange={setCalculo} guardado={guardado}
+              />
+            </div>
             {isWeighable && !form.categoria && <p className="apagado">Elegí una categoría para ver los % de ganancia que corresponden.</p>}
-            <PrecioSugerido calculo={calculo} yaUsado={usandoSugerido} bloqueado={!selectedCategory} onUsar={usarCalculado} />
+            <PrecioSugerido conTitulo calculo={calculo} yaUsado={usandoSugerido} bloqueado={!selectedCategory} onUsar={usarCalculado} />
           </section>
 
           {!selectedCategory ? (
@@ -468,20 +481,20 @@ export default function ProductFormModal({ producto, inicial, onClose }: Props) 
                 : `Elegí una categoría para ver el precio de venta (${formatMoney(parseMoneyText(String(form.precio))!)} ya cargado).`}
             </p>
           ) : usesTiers ? (
-            <>
-              <div className="fila">
-                {textField('precio_100g', 'Precio de venta por 100 gr', { inputMode: 'decimal' })}
-                {textField('precio_250g', 'Precio por 100 gr (desde 250 gr)', { inputMode: 'decimal' })}
-              </div>
-              <div className="aviso" role="status">
-                {tierPriceHigher && 'El precio llevando 250 gr o más es mayor que el común. Revisá que los dos sean por 100 gr.'}
-              </div>
-            </>
+            <div className="fila">
+              {textField('precio_100g', 'Precio de venta por 100 gr', { inputMode: 'decimal' })}
+              {textField('precio_250g', 'Precio por 100 gr (desde 250 gr)', { inputMode: 'decimal' })}
+            </div>
           ) : (
             textField('precio', isWeighable ? 'Precio de venta por kilo' : 'Precio de venta', { inputMode: 'decimal' })
           )}
 
           <Ganancia modo="formulario" lineas={lineasGanancia} />
+          {usesTiers && (
+            <div className="aviso" role="status">
+              {tierPriceHigher && 'El precio llevando 250 gr o más es mayor que el común. Revisá que los dos sean por 100 gr.'}
+            </div>
+          )}
 
           {producto
             ? (

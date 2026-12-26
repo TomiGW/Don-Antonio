@@ -145,7 +145,8 @@ test('sumar stock con otro costo: no cambia precios, avisa y conserva datos de p
   await campo(d, 'nombre').fill(nombre)
   await page.getByRole('listbox').getByText(nombre).click()
   await llenar(d, { precio_costo: '24000', cantidad: '2' })
-  await expect(d).toContainText('Ganás menos')
+  await expect(d).toContainText('100 g: ganás menos: antes 60%, ahora 33,3%.')
+  await expect(d).toContainText('Desde 250 g: ganás menos: antes 30%, ahora 8,3%.')
   await expect(campo(d, 'precio_100g')).toHaveValue('800')
   await guardarAlta(d, 'Sumar stock')
   expect(await buscar(nombre)).toMatchObject({
