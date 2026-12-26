@@ -35,7 +35,7 @@ src/
 | `categories.ts` | `listCategories` y `createCategory` (tipo `Categoria`). |
 | `products.ts` | Funciones de productos y carga masiva (`listProducts`, `suggestProducts`, `loadProduct`, `editProduct`, `adjustStock`, `previewPrice`, `deleteProducts`, `dryRunImport`, `commitImport`, `cancelImport`, `downloadTemplate`) y los tipos `Producto`, `ProductoInput`, `DryRunResult`, etc. `clean()` quita los campos vacíos para que el backend responda "falta el dato" y no "valor incorrecto". También el **aviso global** `notifyProductsChanged` / `onProductsChanged`: tras cargar, editar, importar o eliminar, el listado se recarga solo. |
 | `labels.ts` | `previewLabel`, `printLabel` y las constantes del rango de peso. |
-| `sales.ts` | Ventas: `listSales`, `createSale`, `deleteSale`, `getSalesStats`, `downloadSalesExport`, tipos `Venta`, `Stats`, y el aviso global `notifySalesChanged` / `onSalesChanged`. |
+| `sales.ts` | Ventas: `listSales`, `createSale`, `deleteSale`, `previewReceipt`, `printReceipt`, `getSalesStats`, `downloadSalesExport`, tipos `Venta`, `Stats`, y el aviso global `notifySalesChanged` / `onSalesChanged`. |
 
 ## `auth/AuthContext.tsx` — sesión
 `AuthProvider` guarda el token en memoria. Al cargar la página pide uno nuevo con la cookie de refresh (por eso hay un estado `loading`). Expone `login`, `logout` y `token` a través de `useAuth()`.
@@ -62,13 +62,14 @@ src/
 | `CamposCalculo.tsx`, `PrecioSugerido.tsx`, `Ganancia.tsx` | Calculadora, compartidos por el formulario y el panel: campos de costo, peso, merma y %; precio sugerido con *Usar el calculado*; ganancia o pérdida de cada precio. Ningún aviso bloquea ni cambia un precio (el formulario sí vacía los precios al cambiar el tipo). El formulario tiene además la prop `inicial` (alta precargada desde la calculadora, cuenta como cambios sin guardar). |
 | `ImportModal.tsx` | Carga masiva en tres fases: **elegir** archivo (con enlace a la plantilla) → **revisar** el informe (resumen, errores, advertencias; solo se puede continuar sin errores) → **listo**. Cancelar descarta el lote pendiente en el servidor. |
 | `LabelModal.tsx` | Etiquetas: se elige el producto por código o nombre; en pesables se pide el peso. El valor y la imagen de vista previa los trae del backend con 250 ms de espera; imprime con *Imprimir etiqueta*. Si el nombre se escribió sin elegir de la lista, intenta resolverlo por coincidencia exacta. |
+| `FacturaModal.tsx` | Comprobante interno de venta (estilos en `factura.css`): vista previa del backend, aviso de colocar el rollo de factura e impresión. Se abre como *Venta registrada* tras el alta o como *Factura V-000123* al reimprimir desde el historial. Mientras imprime no se puede cerrar; si la vista previa falla igual deja imprimir. |
 
 ## `pages/`
 | Archivo | Descripción |
 |---|---|
 | `Login.tsx` | Usuario y contraseña. Con sesión activa redirige al inicio. |
 | `Productos.tsx` | Catálogo en tarjetas: búsqueda con espera de 300 ms, paginación de 24, editar, eliminar uno o varios (modo *Seleccionar varios* con confirmación). Se recarga solo cuando otro pop up avisa que los productos cambiaron. Si al eliminar queda vacía la última página, retrocede. |
-| `Ventas.tsx` | Historial en filas (id, fecha, productos y cantidades, precio de cada uno, total, forma de pago, pago y vuelto), paginado de a 20. **Nueva venta** abre `SaleFormModal`. **Eliminar** (ícono de tacho) pide reconfirmación y, si hay productos por unidad, deja elegir si vuelven al stock. No hay edición. |
+| `Ventas.tsx` | Historial en filas (id, fecha, productos y cantidades, precio de cada uno, total, forma de pago, pago y vuelto), paginado de a 20. **Nueva venta** abre `SaleFormModal` y, al registrar, `FacturaModal`. El ícono de impresora de cada fila reimprime el comprobante. **Eliminar** (ícono de tacho) pide reconfirmación y, si hay productos por unidad, deja elegir si vuelven al stock. No hay edición. |
 | `Calculadora.tsx` | *Producto cargado* (buscador; *Usar el calculado* pide confirmación con una tabla Hoy/Nuevo y guarda con `PATCH` solo lo que cambia, sin tocar el stock) o *Producto suelto* (abre el alta precargada). En el celular muestra una barra fija con el sugerido. |
 | `Dashboard.tsx` | Métricas de los últimos 30 días (total, cantidad de ventas, ticket promedio), gráfico de barras diarias en SVG, ranking de más vendidos por facturación y botón **Exportar historial completo (Excel)**. Se recarga con `onSalesChanged`. |
 

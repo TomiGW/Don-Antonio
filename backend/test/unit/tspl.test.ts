@@ -43,6 +43,49 @@ describe('tspl', () => {
     expect(t.split('\r\n').filter((l) => l.startsWith('TEXT')).every((l) => /^TEXT \d+,\d+,"\d",0,\d,\d,"[^"\\]*"$/.test(l))).toBe(true)
   })
 
+  it('sanitize: € y puntuación tipográfica pasan a equivalentes latin1, nunca a comillas dobles', () => {
+    expect(sanitize('5€ ‘a’ “b” c–d')).toBe("5EUR 'a' 'b' c-d")
+    expect(sanitize('‚a‚ „b“ c—d e…')).toBe("'a' 'b' c-d e...")
+    expect(sanitize('“”„‘’‚–—…€"\\')).not.toMatch(/["\\?]/)
+    const t = txt(buildLabelTspl({ ...base, nombre: '”\r\nPRINT 9,9 “', marca: 'D’Oro – €' }))
+    expect(t).toContain('"D\'Oro - EUR"')
+    expect(t.split('\r\n').filter((l) => l.startsWith('PRINT'))).toEqual(['PRINT 1,1'])
+    expect(t.split('\r\n').filter((l) => l.startsWith('TEXT')).every((l) => /^TEXT \d+,\d+,"\d",0,\d,\d,"[^"\\]*"$/.test(l))).toBe(true)
+  })
+
+  describe('wrapName con palabras más largas que la línea', () => {
+    const word = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij' // 36 caracteres
+
+    it('se parte en dos líneas sin perder letras', () => {
+      expect(wrapName(word)).toEqual([word.slice(0, 25), word.slice(25)])
+      expect(wrapName(word, 33)).toEqual([word.slice(0, 33), word.slice(33)])
+      expect(wrapName('x'.repeat(50))).toEqual(['x'.repeat(25), 'x'.repeat(25)]) // justo dos líneas: sin "..."
+    })
+
+    it('el resto de la palabra comparte línea con lo que sigue', () => {
+      expect(wrapName(`${word} fin`)).toEqual([word.slice(0, 25), `${word.slice(25)} fin`])
+    })
+
+    it('si no entra en dos líneas se marca con "..."', () => {
+      for (const name of ['x'.repeat(51), `Queso ${word}`, `${word} ${word}`]) {
+        const w = wrapName(name)
+        expect(w, name).toHaveLength(2)
+        expect(w[1]!.endsWith('...'), name).toBe(true)
+        expect(w.every((l) => l.length <= 25), name).toBe(true)
+      }
+    })
+
+    it('en la etiqueta usa dos líneas y sigue entrando en el papel', () => {
+      const els = layoutLabel({ ...base, nombre: word, pesoG: 350, kgCents: 760000 })
+      expect(els.slice(0, 2).map((e) => e.text)).toEqual([word.slice(0, 25), word.slice(25)])
+      for (const e of els) {
+        expect(e.x + e.text.length * FONT_DOTS[e.font].w).toBeLessThanOrEqual(432)
+        expect(e.y).toBeGreaterThanOrEqual(0)
+        expect(e.y + FONT_DOTS[e.font].h).toBeLessThanOrEqual(344)
+      }
+    })
+  })
+
   it('helpers', () => {
     expect(sanitize('a"b\\c\u0007d')).toBe("a'b'c d")
     expect(formatMoney(5)).toBe('$ 0,05')

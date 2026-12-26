@@ -22,7 +22,7 @@ export interface LabelPrice {
   tier: 100 | 250 | null
 }
 
-const toCents = (v: string | null): number => Math.round(Number(v) * 100)
+export const toCents = (v: string | null): number => Math.round(Number(v) * 100)
 
 /**
  * Precio de una etiqueta. Unitario: su precio. Pesable con tramos (Fiambres): los dos precios son por cada 100 g;

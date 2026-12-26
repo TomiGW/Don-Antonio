@@ -30,7 +30,7 @@ Quién implementa cada ruta: auth → [`modules/auth/routes.ts`](../backend/src/
 | 422 | `INSUFFICIENT_STOCK` | Una venta pide más unidades de un unitario que las disponibles (no se guarda nada). |
 | 422 | `MISSING_COLUMN`, `EMPTY_FILE`, `TOO_MANY_ROWS`, `TOO_LARGE_UNCOMPRESSED`, `PARSE_FAILED` | Problemas del archivo Excel (ver [carga masiva](backend/carga-masiva.md)). |
 | 429 | `RATE_LIMITED` | Demasiadas solicitudes. |
-| 502 | `PRINTER_ERROR` | No se pudo imprimir la etiqueta. |
+| 502 | `PRINTER_ERROR` | No se pudo imprimir la etiqueta o el comprobante de venta. |
 | 500 | `INTERNAL` | Error no esperado (el detalle va solo al log del servidor). |
 
 ## Límites
@@ -39,6 +39,7 @@ Quién implementa cada ruta: auth → [`modules/auth/routes.ts`](../backend/src/
 | Solicitudes por minuto y por IP | 600 | `RATE_LIMIT_MAX` |
 | Intentos de login por minuto | 5 | `LOGIN_RATE_LIMIT_MAX` |
 | Etiquetas por minuto | 30 | — |
+| Comprobantes impresos por minuto | 30 | — |
 | Filas por Excel | 5.000 | `IMPORT_MAX_ROWS` |
 | Tamaño del Excel | 2 MB | `IMPORT_MAX_FILE_BYTES` |
 | Cuerpo JSON | 256 KB | — |
@@ -108,6 +109,8 @@ Ventas manuales, sin facturación. **No se editan** (no hay `PATCH`/`PUT`). El o
 | `GET /sales?limit=&offset=` | Historial paginado (más nuevas primero, sin las borradas). `limit` 1–200 (50 por defecto). `{items[], total}`. |
 | `DELETE /sales/:id?devolver_stock=true\|false` | Borrado lógico (la reconfirmación la pide el frontend). Con `devolver_stock=true` (por defecto) devuelve al stock las unidades de los unitarios (movimiento `sale_reversal`); con `false` no registra movimiento ni cambia el stock. Otro valor ⇒ 400. Los fiambres no se tocan. `{id, unidades_devueltas}`. |
 | `GET /sales/stats` | Últimos 30 días (con hoy, hora de Buenos Aires): `{desde, hasta, total, ventas, ticket_promedio, serie[30]: {fecha, total, ventas}, mas_vendidos[5]: {codigo, nombre, tipo, cantidad, facturacion}}`. El ranking es por facturación. |
+| `GET /sales/:id/receipt` | Vista previa del comprobante interno (no fiscal) de la venta: `{svg}`. 404 si no existe o está borrada; 400 si el id está mal formado. |
+| `POST /sales/:id/receipt` | Imprime o reimprime el comprobante. Sin cuerpo: se arma solo con lo guardado. `{id, impreso: true}`. 30 por minuto; 404/400 como la vista previa; 502 `PRINTER_ERROR` si falla la impresora. Se audita (`receipt.print`) solo si salió bien. |
 | `GET /sales/export` | Descarga `historial-de-ventas.xlsx` con todas las ventas no borradas (una fila por venta). |
 
 ## Salud

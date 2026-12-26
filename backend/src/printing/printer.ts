@@ -54,7 +54,7 @@ public class RawPrint {
     IntPtr h;
     if (!OpenPrinter(printer, out h, IntPtr.Zero)) throw new Exception("No se pudo abrir la impresora (error " + Marshal.GetLastWin32Error() + ")");
     try {
-      var di = new DOCINFO { pDocName = "Etiqueta", pDataType = "RAW" };
+      var di = new DOCINFO { pDocName = "Don Antonio", pDataType = "RAW" };
       if (!StartDocPrinter(h, 1, di)) throw new Exception("StartDocPrinter fallo (error " + Marshal.GetLastWin32Error() + ")");
       try {
         StartPagePrinter(h);

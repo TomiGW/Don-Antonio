@@ -187,6 +187,7 @@ export default function LabelModal({ onClose }: { onClose: () => void }) {
         )}
 
         <div className="modal-pie">
+          <div className="aviso">Antes de imprimir: colocá el rollo de etiquetas en la impresora. Las facturas usan otro rollo.</div>
           {generalError && <div className="error" role="alert">{generalError}</div>}
           {success && <div className="exito" role="status">{success}</div>}
 

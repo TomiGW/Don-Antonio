@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { previewLabel, WEIGHT_MAX_G, WEIGHT_MIN_G } from '../api/labels'
 import { notifyProductsChanged, type Producto } from '../api/products'
-import { createSale, FORMAS_DE_PAGO, notifySalesChanged, type FormaPago } from '../api/sales'
+import { createSale, FORMAS_DE_PAGO, notifySalesChanged, type FormaPago, type Venta } from '../api/sales'
 import { useProductSuggestions } from '../hooks/useProductSuggestions'
 import { errorMessage, formErrorsFrom, withoutKey } from '../utils/apiErrors'
 import { formatMoney, parseMoneyText } from '../utils/format'
@@ -32,7 +32,7 @@ function validQty(l: Linea): number | null {
  * Fiambres: peso en gramos; su precio lo calcula el backend (mismo cálculo que las etiquetas) y no descuentan stock.
  * El total definitivo lo vuelve a calcular el backend al confirmar.
  */
-export default function SaleFormModal({ onClose }: { onClose: () => void }) {
+export default function SaleFormModal({ onClose, onRegistrada }: { onClose: () => void; onRegistrada?: (venta: Venta) => void }) {
   const [busqueda, setBusqueda] = useState('')
   const [lineas, setLineas] = useState<Linea[]>([])
   const [formaPago, setFormaPago] = useState<FormaPago>('efectivo')
@@ -101,13 +101,14 @@ export default function SaleFormModal({ onClose }: { onClose: () => void }) {
     ev.preventDefault()
     setFieldErrors({}); setGeneralError(''); setSubmitting(true)
     try {
-      await createSale({
+      const venta = await createSale({
         items: lineas.map((l) => ({ codigo: l.producto.codigo, cantidad: validQty(l)! })),
         forma_pago: formaPago,
         ...(formaPago === 'efectivo' ? { pago_cliente: pago.trim() } : {}),
       })
       notifySalesChanged()
       notifyProductsChanged()
+      onRegistrada?.(venta)
       onClose()
     } catch (e) {
       const { byField, general } = formErrorsFrom(e)

@@ -117,7 +117,10 @@ test('registrar una venta con ese producto descuenta stock y aparece en Ventas',
   await dialogo.getByLabel('Paga con').fill('10000')
   await expect(dialogo).toContainText('Vuelto a entregar')
   await dialogo.getByRole('button', { name: 'Registrar venta' }).click()
-  await expect(dialogo).toBeHidden()
+  // Tras registrar se ofrece la factura: se descarta sin imprimir.
+  const factura = page.getByRole('dialog', { name: 'Venta registrada' })
+  await factura.getByRole('button', { name: 'Ahora no' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   const fila = page.locator('tr', { hasText: NOMBRE })
   await expect(fila).toHaveCount(1)
   await expect(fila).toContainText('Efectivo')
