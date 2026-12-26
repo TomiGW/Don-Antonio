@@ -9,6 +9,7 @@ const links = [
   { to: '/', label: 'Panel principal', enabled: FEATURES.dashboard },
   { to: '/ventas', label: 'Ventas', enabled: FEATURES.ventas },
   { to: '/productos', label: 'Productos', enabled: FEATURES.productos },
+  { to: '/calculadora', label: 'Calculadora', enabled: FEATURES.calculadora },
 ].filter((l) => l.enabled)
 
 /** Estructura común de las pantallas internas: menú lateral, barra superior y botón "+". Redirige al login si no hay sesión. */

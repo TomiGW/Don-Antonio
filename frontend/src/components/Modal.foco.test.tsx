@@ -152,6 +152,12 @@ describe('foco después de una acción', () => {
   })
 })
 
+/*
+ * Con la demora por defecto, user-event espera un `setTimeout(0)` en cada acción (~15 ms en Windows): las más de 40
+ * pulsaciones de `esperarCiclo` sumaban segundos y el caso rozaba el límite de 5 s. Los eventos disparados son los mismos.
+ */
+const sinDemora = () => userEvent.setup({ delay: null })
+
 /** Desde el final, Tab vuelve a la ×; desde la ×, Shift+Tab va al final; en muchas pulsaciones no sale nunca. */
 async function esperarCiclo(user: ReturnType<typeof userEvent.setup>, ultimo: HTMLElement) {
   ultimo.focus()
@@ -175,7 +181,7 @@ describe('Tab no sale del pop up y al cerrar vuelve a quien lo abrió', () => {
     ['producto', 'Añadir un nuevo producto', 'Guardar producto'],
     ['etiqueta', 'Generar una nueva etiqueta', null],
   ])('desde el botón "+" (%s)', async (_caso, opcion, ultimo) => {
-    const user = userEvent.setup()
+    const user = sinDemora()
     render(<><button type="button">fondo</button><AddMenu /></>)
     await user.click(boton('Añadir productos'))
     await user.click(screen.getByRole('menuitem', { name: opcion }))
@@ -186,7 +192,7 @@ describe('Tab no sale del pop up y al cerrar vuelve a quien lo abrió', () => {
   })
 
   it('venta: con el botón principal deshabilitado, el ciclo lo saltea', async () => {
-    const user = userEvent.setup()
+    const user = sinDemora()
     render(<Ventas />)
     const abrir = await screen.findByRole('button', { name: 'Nueva venta' })
     await user.click(abrir)
@@ -200,7 +206,7 @@ describe('Tab no sale del pop up y al cerrar vuelve a quien lo abrió', () => {
     ['borrado de producto', Productos],
     ['borrado de venta', Ventas],
   ])('%s: arranca sin botón enfocado, cicla y devuelve el foco', async (_caso, Pagina) => {
-    const user = userEvent.setup()
+    const user = sinDemora()
     render(<Pagina />)
     const abrir = await screen.findByRole('button', { name: 'Eliminar' })
     await user.click(abrir)
@@ -212,7 +218,7 @@ describe('Tab no sale del pop up y al cerrar vuelve a quien lo abrió', () => {
   })
 
   it('edición: al cerrar con la × vuelve a "Editar"', async () => {
-    const user = userEvent.setup()
+    const user = sinDemora()
     render(<Productos />)
     const editar = await screen.findByRole('button', { name: 'Editar' })
     await user.click(editar)

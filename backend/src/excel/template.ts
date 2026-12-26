@@ -159,11 +159,13 @@ async function buildWorkbook(categories: Category[], products: ExportProduct[] |
     'precio: sirve para los unitarios (precio por unidad) y para los pesables (precio por KILO).',
     `Excepción: los pesables de ${tiered} no usan "precio": completá precio_100g y precio_250g. Los dos son precios cada 100 g: precio_100g para menos de 250 g y precio_250g para 250 g o más.`,
     'Si se completan precios que no corresponden, se ignoran: en un pesable de ' + tiered + ' se descarta "precio"; en todos los demás casos se descartan "precio_100g" y "precio_250g".',
-    'costo: opcional; vacío = no se informa (en un producto existente conserva el costo actual); un guion "-" = dejar sin costo. cantidad: número entero natural (0 incluido). En los pesables es la cantidad de piezas/unidades en stock.',
+    'costo: opcional. En los unitarios es el costo por unidad; en los pesables es el costo de la PIEZA completa (no por kilo). El peso de la pieza, la merma y los % de ganancia se cargan en el sistema, no en la planilla (al importar se conservan).',
+    'costo vacío = no se informa (en un producto existente conserva el costo actual); un guion "-" = dejar sin costo. cantidad: número entero natural (0 incluido). En los pesables es la cantidad de piezas/unidades en stock.',
     'distribuidor y es_oferta (TRUE/FALSE) son opcionales.',
     'Ejemplo unitario: P100 | Queso cremoso | La Serenísima | Lacteos | Unitario | Queso para untar 300 g | 1500 | | | 900 | 10 | Distribuidora Sur | FALSE',
-    'Ejemplo fiambre pesable (por tramos): P200 | Jamón cocido | Paladini | Fiambres | Pesable | Jamón cocido natural | | 800 | 760 | 5000 | 3 | Distribuidora Norte | FALSE',
-    'Ejemplo pesable por kilo: P300 | Pan de campo | Panadería Sol | Panificados | Pesable | Pan artesanal | 4500 | | | 2500 | 8 | Distribuidora Norte | FALSE',
+    'Ejemplo fiambre pesable (por tramos): P200 | Jamón cocido | Paladini | Fiambres | Pesable | Jamón cocido natural | | 800 | 760 | 20000 | 3 | Distribuidora Norte | FALSE',
+    'En los ejemplos pesables el costo es el de la pieza: un jamón de 4 kg que costó 20000 y una bolsa de pan de 10 kg que costó 25000.',
+    'Ejemplo pesable por kilo: P300 | Pan de campo | Panadería Sol | Panificados | Pesable | Pan artesanal | 4500 | | | 25000 | 8 | Distribuidora Norte | FALSE',
   ]
   lines.forEach((l) => help.addRow([l]))
   help.getColumn(1).width = 140

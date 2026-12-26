@@ -108,7 +108,7 @@ Repo: monolito en un solo repositorio, carpetas `backend/`, `frontend/`, `despli
 
 ## 4. Modelo de datos (PostgreSQL)
 
-Migraciones en `backend/src/db/migrations/`: `001_init` → `002_categories` → `003_sales` → `004_weight_pricing`. Convención: DB en inglés, API en español.
+Migraciones en `backend/src/db/migrations/`: `001_init` → `002_categories` → `003_sales` → `004_weight_pricing` → `005_cost_optional` → `006_piece_pricing`. Convención: DB en inglés, API en español.
 
 ### 4.1 Diagrama relacional
 
@@ -129,7 +129,7 @@ Secuencias: product_code_seq → 'P-000123' · sale_code_seq → 'V-000123'
 
 **`categories`** — `id`, `name`, `name_key` (único, normalizado sin tildes/mayúsculas), `tiered_pricing` (bool; antes `is_weighable`), `created_at`. Semilla: Fiambres (`tiered_pricing=true`), Lacteos, Pastas, Conservar, Bebidas, Veganos. Las nuevas se crean con `false`. **Nunca se borran.**
 
-**`products`** — `id`, `code` (único; `P-000123` autogenerado o propio del Excel, ≤32 chars `[A-Za-z0-9._-]`, se guarda en MAYÚSCULAS), `name` (≤120), `brand` (≤80), `name_key`, `brand_key`, `description` (≤500, nulo), `category_id` → categories (nulo en productos legados), `kind` enum `pesable|unitario`, `price_unit`, `price_100g`, `price_250g` (todos `numeric(12,2)` nulos según caso), `cost_price` (≥0, **nulo = sin costo**; opcional), `stock` int, `is_offer` bool, `last_entry_at`, `deleted_at`, `created_at`, `updated_at`.
+**`products`** — `id`, `code` (único; `P-000123` autogenerado o propio del Excel, ≤32 chars `[A-Za-z0-9._-]`, se guarda en MAYÚSCULAS), `name` (≤120), `brand` (≤80), `name_key`, `brand_key`, `description` (≤500, nulo), `category_id` → categories (nulo en productos legados), `kind` enum `pesable|unitario`, `price_unit`, `price_100g`, `price_250g` (todos `numeric(12,2)` nulos según caso), `cost_price` (≥0, **nulo = sin costo**; opcional; por unidad en unitarios y **por pieza** en pesables), `piece_weight_kg`, `waste_pct`, `margin_kg_pct`, `margin_lt250_pct`, `margin_gte250_pct` (datos de pieza de los pesables, todos nulos; migración 006), `stock` int, `is_offer` bool, `last_entry_at`, `deleted_at`, `created_at`, `updated_at`.
 - CHECK `products_prices_match_kind` (migración 004): o bien `price_unit` solo; o bien (`pesable` con `price_100g` y `price_250g` y sin `price_unit`).
 - Índice único parcial `products_unique_name_brand (name_key, brand_key) WHERE NOT is_offer AND deleted_at IS NULL`.
 - Índices: `name_key text_pattern_ops`, `category_id`.
@@ -205,6 +205,7 @@ Todo requiere `Authorization: Bearer <accessToken>` **salvo** `/auth/login`, `/a
 |---|---|
 | `POST /products` | Sin `codigo` → crea (código autogenerado). Con `codigo` → actualiza catálogo y **suma** `cantidad` al stock. Respuesta `{codigo, accion: created\|stock_added\|updated, stock}`. Registra ingreso en el libro con distribuidor y costo. |
 | `GET /products?q&limit&offset` | Activos, orden alfabético, paginado (≤200). Incluye `ultimo_ingreso`. |
+| `POST /products/price-preview` | Precio sugerido (calculadora) a partir de costo, peso de pieza, merma y %. No escribe. |
 | `GET /products/suggest?q` | Autocompletado, máx. 10, primero los que **empiezan** con el texto. |
 | `PATCH /products/:codigo` | Edita catálogo (no stock ni código). Si cambia la "forma" del precio, hay que enviar los precios nuevos. |
 | `PATCH /products/:codigo/stock {stock}` | Ajuste manual (unitarios y pesables), valor absoluto. Movimiento `adjustment`. |

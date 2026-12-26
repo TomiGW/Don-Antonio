@@ -352,11 +352,20 @@ const INSERT_PRODUCTS_SQL = `
   SELECT t.code, t.name, t.brand, t.nk, t.bk, t.kind::product_kind, t.pu::numeric, t.p1::numeric, t.p2::numeric, t.cost::numeric,
          t.qty, t.offer, t.cat, t.descr, CASE WHEN t.qty > 0 THEN now() END
   FROM ${UNNEST_PRODUCTS}`
-/** Al actualizar también se reactivan los productos eliminados (`deleted_at = NULL`). */
+/**
+ * Al actualizar también se reactivan los productos eliminados (`deleted_at = NULL`).
+ * Datos de pieza: el Excel no los trae, así que se conservan los que siguen correspondiendo y el resto queda en NULL
+ * (un CASE sin ELSE): peso, merma y % por kilo solo en pesables; los % de 250 g solo en pesables por tramos (`p1`).
+ */
 const UPDATE_PRODUCTS_SQL = `
   UPDATE products p SET name = t.name, brand = t.brand, name_key = t.nk, brand_key = t.bk, kind = t.kind::product_kind,
          price_unit = t.pu::numeric, price_100g = t.p1::numeric, price_250g = t.p2::numeric,
          cost_price = CASE WHEN t.cost_set THEN t.cost::numeric ELSE p.cost_price END,
          is_offer = t.offer, category_id = t.cat, description = t.descr, stock = p.stock + t.qty,
-         last_entry_at = CASE WHEN t.qty > 0 THEN now() ELSE p.last_entry_at END, deleted_at = NULL, updated_at = now()
+         last_entry_at = CASE WHEN t.qty > 0 THEN now() ELSE p.last_entry_at END, deleted_at = NULL, updated_at = now(),
+         piece_weight_kg = CASE WHEN t.kind = 'pesable' THEN p.piece_weight_kg END,
+         waste_pct = CASE WHEN t.kind = 'pesable' THEN p.waste_pct END,
+         margin_kg_pct = CASE WHEN t.kind = 'pesable' THEN p.margin_kg_pct END,
+         margin_lt250_pct = CASE WHEN t.p1 IS NOT NULL THEN p.margin_lt250_pct END,
+         margin_gte250_pct = CASE WHEN t.p1 IS NOT NULL THEN p.margin_gte250_pct END
   FROM ${UNNEST_PRODUCTS} WHERE p.code = t.code`

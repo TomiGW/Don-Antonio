@@ -18,7 +18,7 @@ let codigo = ''
 
 test.beforeAll(async ({ browser, playwright }) => {
   if (!hayCredenciales) return
-  const baseURL = 'http://localhost:5173'
+  const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:5173'
   const ctx = await playwright.request.newContext({ baseURL })
   api = new ApiE2E(ctx)
   await api.login()

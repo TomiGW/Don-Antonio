@@ -51,6 +51,7 @@ Hallazgos de la auditoría de la interfaz que **no se hacen ahora**. Cada ticket
 | FC-35 | Unificar el pie de los modales en un componente `ModalPie` | baja | Corrección menor |
 | FC-36 | Pie fijo (`modal-pie`) también en ImportModal | baja | Corrección menor |
 | FC-37 | Tab en el campo nombre entra a cada sugerencia (hasta 10 paradas de Tab) HECHO | baja | Requiere decisión de UX |
+| FC-38 | Venta abierta: se cobra el precio nuevo aunque la pantalla muestre el viejo | media | Esperando indicación del usuario |
 
 ---
 
@@ -349,3 +350,13 @@ Hallazgos de la auditoría de la interfaz que **no se hacen ahora**. Cada ticket
 - Reproducir: escribir en el campo nombre hasta que aparezcan sugerencias y presionar Tab: el foco pasa por cada botón de sugerencia (hasta 10 paradas) antes de llegar al campo siguiente.
 - Opciones: (a) dejarlo así; (b) botones de sugerencias con `tabIndex={-1}` + navegación con flechas arriba/abajo y Enter.
 - Hecho cuando: se decide la opción y, si es (b), Tab salta directo al campo siguiente y las flechas/Enter permiten elegir una sugerencia.
+
+## Cobro (FC-38)
+
+### FC-38 Venta abierta: se cobra el precio nuevo aunque la pantalla muestre el viejo
+- Estado: PENDIENTE: no resolver hasta que el usuario lo indique.
+- Prioridad: media. Tipo: Requiere decisión.
+- Archivos: `frontend/src/components/SaleFormModal.tsx` (`preciosPeso` / `subtotalCents`).
+- Reproducir: abrir "Nueva venta" con un producto en el carrito, cambiar su precio desde otra pestaña u otro equipo y registrar la venta: el backend cobra el precio nuevo, pero la pantalla sigue mostrando el viejo (también el vuelto).
+- Posible solución: enviar con la venta el total esperado y que el backend la rechace si difiere, para mostrar los precios actualizados.
+- Hecho cuando: nunca se registra una venta por un importe distinto del que se vio en pantalla.
