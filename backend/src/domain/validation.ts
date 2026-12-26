@@ -9,6 +9,7 @@
  */
 import { findCategory, parseKind, priceShape, type Category, type CategoryIndex, type Kind } from './categories.js'
 import { normalizeKey } from './normalize.js'
+import { MAX_PRICE_CENTS, PRICING_MODES, type PricingInput } from './pricing.js'
 
 export type FieldCode = 'MISSING' | 'INVALID'
 export interface FieldError { field: string; code: FieldCode; message: string }
@@ -39,6 +40,15 @@ export interface ProductInput {
    * `null` = el usuario cargó "-" (queda sin costo; en un existente lo borra), string = valor con 2 decimales.
    */
   precio_costo?: string | null
+  /**
+   * Datos de pieza de los pesables (ver `pieceFieldsFor`): `undefined` = no informado (conserva el actual),
+   * `null` = sin dato (lo borra; también cuando el campo no corresponde al producto), string = valor.
+   */
+  peso_pieza_kg?: string | null
+  merma_pct?: string | null
+  margen_kg_pct?: string | null
+  margen_menor_250_pct?: string | null
+  margen_desde_250_pct?: string | null
   /** Unidades que ingresan (se suman al stock). */
   cantidad: number
   distribuidor: string | null
@@ -48,7 +58,7 @@ export interface ProductInput {
 export type ValidationResult = { ok: true; value: ProductInput } | { ok: false; errors: FieldError[] }
 
 export const MAX_QUANTITY = 1_000_000
-const MAX_PRICE = 9_999_999.99
+const MAX_PRICE = MAX_PRICE_CENTS / 100
 const MAX_NAME_LENGTH = 120
 const MAX_DESCRIPTION_LENGTH = 500
 const MAX_CATEGORY_LENGTH = 40
@@ -61,6 +71,9 @@ export const PRODUCT_CODE_RE = new RegExp(PRODUCT_CODE_PATTERN)
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/
 
 const isBlank = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && v.trim() === '')
+
+/** Un guion en el costo = sin costo. */
+const isNoCost = (v: unknown) => typeof v === 'string' && v.trim() === '-'
 
 /** Acumula errores de campo mientras se valida (se informan todos juntos, no solo el primero). */
 class FieldErrorCollector {
@@ -85,20 +98,42 @@ function parseText(value: unknown, maxLength: number): string | null {
 /** Nombre de una categoría nueva: texto seguro de hasta 40 caracteres. `null` si es inválido. */
 export const parseCategoryName = (value: unknown): string | null => parseText(value, MAX_CATEGORY_LENGTH)
 
-/** Devuelve el precio como string con 2 decimales (apto para NUMERIC) o `null` si es inválido. Acepta coma o punto. */
-export function parseMoney(value: unknown): string | null {
+/** Número como string con `decimals` decimales (apto para NUMERIC) entre `min` y `max`, o `null`. Acepta coma o punto. */
+function parseDecimal(value: unknown, decimals: number, min: number, max: number): string | null {
   let amount: number
   if (typeof value === 'number') {
-    const hasMoreThanCents = Math.abs(value * 100 - Math.round(value * 100)) > 1e-6
-    if (!Number.isFinite(value) || hasMoreThanCents) return null
+    const scaled = value * 10 ** decimals
+    if (!Number.isFinite(value) || Math.abs(scaled - Math.round(scaled)) > 1e-6) return null
     amount = value
   } else if (typeof value === 'string') {
     const text = value.trim()
-    if (!/^\d+([.,]\d{1,2})?$/.test(text)) return null
+    if (!new RegExp(`^\\d+([.,]\\d{1,${decimals}})?$`).test(text)) return null
     amount = Number(text.replace(',', '.'))
   } else return null
-  if (amount < 0 || amount > MAX_PRICE) return null
-  return amount.toFixed(2)
+  if (amount < min || amount > max) return null
+  return amount.toFixed(decimals)
+}
+
+/** Devuelve el precio como string con 2 decimales (apto para NUMERIC) o `null` si es inválido. Acepta coma o punto. */
+export const parseMoney = (value: unknown): string | null => parseDecimal(value, 2, 0, MAX_PRICE)
+
+const parseMargin = (value: unknown) => parseDecimal(value, 2, 0, 9999.99)
+
+/** Datos de pieza con su formato (los límites coinciden con las columnas de la migración 006). */
+const PIECE_PARSERS = {
+  peso_pieza_kg: (value: unknown) => parseDecimal(value, 3, 0.001, 999_999.999),
+  merma_pct: (value: unknown) => parseDecimal(value, 2, 0, 99.99),
+  margen_kg_pct: parseMargin,
+  margen_menor_250_pct: parseMargin,
+  margen_desde_250_pct: parseMargin,
+}
+export type PieceField = keyof typeof PIECE_PARSERS
+export const PIECE_FIELDS = Object.keys(PIECE_PARSERS) as PieceField[]
+
+/** Datos de pieza que admite un producto: ninguno los unitarios; los % por tramo solo los pesables por tramos. */
+export function pieceFieldsFor(kind: Kind | null, shape: 'tiers' | 'single' | null): PieceField[] {
+  if (kind !== 'pesable' || shape === null) return []
+  return shape === 'tiers' ? PIECE_FIELDS : ['peso_pieza_kg', 'merma_pct', 'margen_kg_pct']
 }
 
 /** Cantidad entera entre 0 y `MAX_QUANTITY`. */
@@ -193,10 +228,27 @@ export function validateProductInput(
   // Costo opcional: vacío = undefined (no informado), "-" = null (sin costo), número válido = string.
   let precioCosto: string | null | undefined
   if (!isBlank(raw.precio_costo)) {
-    if (typeof raw.precio_costo === 'string' && raw.precio_costo.trim() === '-') precioCosto = null
+    if (isNoCost(raw.precio_costo)) precioCosto = null
     else {
       const cost = parseMoney(raw.precio_costo)
       if (cost === null) collector.invalid('precio_costo'); else precioCosto = cost
+    }
+  }
+
+  // Datos de pieza: ausente o vacío = no informado; null = borrar. Los que no corresponden quedan en null.
+  const piece: Partial<Record<PieceField, string | null>> = {}
+  if (shape !== null) {
+    const applicable = pieceFieldsFor(tipo, shape)
+    for (const field of PIECE_FIELDS) {
+      const value = raw[field]
+      if (!applicable.includes(field)) {
+        if (!isBlank(value)) collector.invalid(field)
+        piece[field] = null
+      } else if (value === null) piece[field] = null
+      else if (!isBlank(value)) {
+        const parsed = PIECE_PARSERS[field](value)
+        if (parsed === null) collector.invalid(field); else piece[field] = parsed
+      }
     }
   }
 
@@ -221,7 +273,44 @@ export function validateProductInput(
     ok: true,
     value: {
       codigo, nombre, marca, descripcion, categoria: category!.nombre, categoria_id: category!.id, tipo: tipo!, precio, precio_100g: precio100g, precio_250g: precio250g,
-      precio_costo: precioCosto, cantidad, distribuidor, es_oferta: esOferta!,
+      precio_costo: precioCosto, ...piece, cantidad, distribuidor, es_oferta: esOferta!,
     },
   }
+}
+
+/**
+ * Entrada de `POST /products/price-preview`, pasada a las unidades de `suggestPrice`. Un dato ausente, vacío,
+ * `null` (o `-` en el costo) no es un error: se informa como faltante. Los que no usa la modalidad se ignoran.
+ */
+export function validatePreviewInput(
+  raw: Record<string, unknown>,
+): { ok: true; value: PricingInput } | { ok: false; errors: FieldError[] } {
+  const collector = new FieldErrorCollector()
+
+  const mode = PRICING_MODES.find((m) => m === raw.modalidad)
+  if (isBlank(raw.modalidad)) collector.missing('modalidad')
+  else if (!mode) collector.invalid('modalidad')
+
+  /** Valida el campo (solo si lo usa la modalidad) y lo devuelve como entero en la escala pedida. */
+  const scaled = (field: string, used: boolean, parse: (v: unknown) => string | null, factor: number): number | null => {
+    const value = raw[field]
+    if (!used || isBlank(value)) return null
+    const parsed = parse(value)
+    if (parsed === null) { collector.invalid(field); return null }
+    return Math.round(Number(parsed) * factor)
+  }
+  const weighed = mode === 'kilo' || mode === 'tramos'
+  const tiers = mode === 'tramos'
+  const value: PricingInput = {
+    mode: mode!,
+    costCents: scaled('precio_costo', !isNoCost(raw.precio_costo), parseMoney, 100),
+    weightG: scaled('peso_pieza_kg', weighed, PIECE_PARSERS.peso_pieza_kg, 1000),
+    wasteBp: scaled('merma_pct', weighed, PIECE_PARSERS.merma_pct, 100),
+    marginUnitBp: scaled('margen_pct', mode === 'unidad', parseMargin, 100),
+    marginKgBp: scaled('margen_kg_pct', weighed, PIECE_PARSERS.margen_kg_pct, 100),
+    marginLt250Bp: scaled('margen_menor_250_pct', tiers, PIECE_PARSERS.margen_menor_250_pct, 100),
+    marginGte250Bp: scaled('margen_desde_250_pct', tiers, PIECE_PARSERS.margen_desde_250_pct, 100),
+  }
+
+  return collector.errors.length ? { ok: false, errors: collector.errors } : { ok: true, value }
 }

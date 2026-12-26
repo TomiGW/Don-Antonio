@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test'
+import { previewSimulado } from '../src/test/preview'
 
 /** Producto ficticio para las respuestas simuladas de la API. */
 export function prod(n: number, over: Record<string, unknown> = {}) {
@@ -22,7 +23,9 @@ export async function mockApi(page: Page, opts: { productos?: unknown[]; sugerid
     const path = url.pathname.replace('/api/v1', '')
     const method = route.request().method()
     if (path === '/auth/refresh') return route.fulfill(json({ accessToken: 'token-de-prueba' }))
-    if (path === '/categories') return route.fulfill(json({ items: [{ id: 1, nombre: 'Lacteos', tramos: false }] }))
+    if (path === '/categories') return route.fulfill(json({ items: [{ id: 1, nombre: 'Lacteos', tramos: false }, { id: 2, nombre: 'Fiambres', tramos: true }] }))
+    if (path === '/products/price-preview') return route.fulfill(json(previewSimulado(route.request().postDataJSON())))
+    if (path.startsWith('/products/') && method === 'PATCH') return route.fulfill(json({ codigo: path.split('/')[2] }))
     if (path === '/products/suggest') return route.fulfill(json({ items: sugeridos }))
     if (path === '/products' && method === 'POST') {
       return opts.loadError

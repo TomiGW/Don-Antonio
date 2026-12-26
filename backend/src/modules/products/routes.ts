@@ -13,6 +13,7 @@ const scalar = { type: ['string', 'number', 'boolean', 'null'], maxLength: 200 }
 const catalogFields = {
   nombre: scalar, marca: scalar, descripcion: scalar, categoria: scalar, tipo: scalar, precio: scalar, precio_100g: scalar, precio_250g: scalar,
   precio_costo: scalar, es_oferta: scalar,
+  peso_pieza_kg: scalar, merma_pct: scalar, margen_kg_pct: scalar, margen_menor_250_pct: scalar, margen_desde_250_pct: scalar,
 }
 
 /** Los query params llegan como string (no hay coerción de tipos): se validan por patrón y se convierten en el handler. */
@@ -39,6 +40,14 @@ export async function productRoutes(app: FastifyInstance, opts: { db: Db }) {
   app.post('/products', {
     schema: { body: { type: 'object', additionalProperties: false, properties: { codigo: scalar, ...catalogFields, cantidad: scalar, distribuidor: scalar } } },
   }, async (req) => service.manualLoad(db, req.admin, req.body as Record<string, unknown>))
+
+  // Calculadora: precio sugerido para mostrar. No lee ni escribe productos.
+  app.post('/products/price-preview', {
+    schema: { body: { type: 'object', additionalProperties: false, properties: {
+      modalidad: scalar, precio_costo: scalar, peso_pieza_kg: scalar, merma_pct: scalar, margen_pct: scalar,
+      margen_kg_pct: scalar, margen_menor_250_pct: scalar, margen_desde_250_pct: scalar,
+    } } },
+  }, async (req) => service.previewPrice(req.body as Record<string, unknown>))
 
   app.get('/products', { schema: { querystring: listQuery } }, async (req) => {
     const { q, limit, offset } = req.query as { q?: string; limit?: string; offset?: string }

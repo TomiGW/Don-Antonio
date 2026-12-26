@@ -6,7 +6,11 @@ import type { Db, Queryable } from '../../db/db.js'
 import { isUniqueViolation } from '../../db/errors.js'
 import { badRequest, conflict, invalidField, notFound } from '../../errors.js'
 import { findCategory, indexCategories, parseKind, priceShape, type CategoryIndex } from '../../domain/categories.js'
-import { PRODUCT_CODE_RE, validateProductInput, type ProductInput } from '../../domain/validation.js'
+import { suggestPrice } from '../../domain/pricing.js'
+import { centsToNumber } from '../../domain/labelPrice.js'
+import {
+  PIECE_FIELDS, PRODUCT_CODE_RE, pieceFieldsFor, validatePreviewInput, validateProductInput, type ProductInput,
+} from '../../domain/validation.js'
 import { audit } from '../common/audit.js'
 import { listCategories } from '../categories/repo.js'
 import * as repo from './repo.js'
@@ -74,6 +78,24 @@ export async function manualLoad(db: Db, actor: string, raw: Record<string, unkn
   }))
 }
 
+/** Precio sugerido por la calculadora. Función pura sobre la entrada: no toca la base. */
+export function previewPrice(raw: Record<string, unknown>) {
+  const result = validatePreviewInput(raw)
+  if (!result.ok) throw badRequest(result.errors[0]!.message, result.errors)
+  const s = suggestPrice(result.value)
+  const money = (cents: number | null) => (cents === null ? null : centsToNumber(cents))
+  return {
+    modalidad: result.value.mode,
+    precio: money(s.priceCents),
+    precio_100g: money(s.price100gCents),
+    precio_250g: money(s.price250gCents),
+    precio_kg_referencia: money(s.kgReferenceCents),
+    costo_kg: money(s.costPerKgCents),
+    faltan: s.missing,
+    fuera_de_rango: s.outOfRange,
+  }
+}
+
 /** Autocompletado del formulario: hasta 10 productos por nombre o código; los que empiezan igual van primero. */
 export async function suggest(db: Db, text: string) {
   const { where, params, nameStartsWith } = repo.activeProductsFilter(text)
@@ -123,6 +145,9 @@ export async function editProduct(db: Db, actor: string, codigo: string, changes
     const oldShape = existing.price_100g !== null ? 'tiers' : 'single'
     const pricesChangedMeaning = (newKind !== null && newKind !== existing.kind) || (newShape !== null && newShape !== oldShape)
     if (pricesChangedMeaning) for (const field of PRICE_FIELDS) if (!(field in changes)) delete merged[field]
+    // Datos de pieza que dejan de corresponder (p. ej. pasa a unitario): se descartan y quedan en NULL.
+    const applicable = pieceFieldsFor(newKind, newShape)
+    for (const field of PIECE_FIELDS) if (!applicable.includes(field) && !(field in changes)) delete merged[field]
 
     const input = validatedOrThrow(merged, categories)
     await repo.updateProductAddStock(q, existing.id, input) // cantidad = 0: no cambia el stock

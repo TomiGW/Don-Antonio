@@ -4,7 +4,7 @@
  */
 import type { Queryable } from '../../db/db.js'
 import { normalizeKey } from '../../domain/normalize.js'
-import type { ProductInput } from '../../domain/validation.js'
+import { PIECE_FIELDS, type PieceField, type ProductInput } from '../../domain/validation.js'
 
 /** Fila de la tabla `products` (los NUMERIC llegan como string para no perder precisión). */
 export interface ProductRow {
@@ -20,6 +20,11 @@ export interface ProductRow {
   price_100g: string | null
   price_250g: string | null
   cost_price: string | null
+  piece_weight_kg: string | null
+  waste_pct: string | null
+  margin_kg_pct: string | null
+  margin_lt250_pct: string | null
+  margin_gte250_pct: string | null
   stock: number
   is_offer: boolean
   last_entry_at?: Date | string | null
@@ -32,6 +37,9 @@ export const toDto = (r: ProductRow) => ({
   codigo: r.code, nombre: r.name, marca: r.brand, descripcion: r.description, categoria: r.category_name, tipo: r.kind,
   precio: toNumberOrNull(r.price_unit), precio_100g: toNumberOrNull(r.price_100g), precio_250g: toNumberOrNull(r.price_250g),
   precio_costo: toNumberOrNull(r.cost_price), stock: r.stock, es_oferta: r.is_offer,
+  peso_pieza_kg: toNumberOrNull(r.piece_weight_kg), merma_pct: toNumberOrNull(r.waste_pct),
+  margen_kg_pct: toNumberOrNull(r.margin_kg_pct), margen_menor_250_pct: toNumberOrNull(r.margin_lt250_pct),
+  margen_desde_250_pct: toNumberOrNull(r.margin_gte250_pct),
 })
 
 /** SELECT base de productos: todas sus columnas más el nombre de la categoría. Los filtros usan el alias `p`. */
@@ -102,24 +110,43 @@ export async function addToStock(q: Queryable, id: number | string, delta: numbe
 export async function insertProduct(q: Queryable, p: ProductInput): Promise<{ id: number; code: string }> {
   const r = await q.query<{ id: string; code: string }>(
     `INSERT INTO products (code, name, brand, name_key, brand_key, description, category_id, kind, price_unit, price_100g,
-                           price_250g, cost_price, stock, is_offer, last_entry_at)
+                           price_250g, cost_price, stock, is_offer, last_entry_at,
+                           piece_weight_kg, waste_pct, margin_kg_pct, margin_lt250_pct, margin_gte250_pct)
      VALUES ('P-' || lpad(nextval('product_code_seq')::text, 6, '0'), $1, $2, $3, $4, $5, $6, $7::product_kind, $8, $9, $10, $11,
-             $12::int, $13, CASE WHEN $12::int > 0 THEN now() END)
+             $12::int, $13, CASE WHEN $12::int > 0 THEN now() END, $14, $15, $16, $17, $18)
      RETURNING id, code`,
     [p.nombre, p.marca, normalizeKey(p.nombre), normalizeKey(p.marca), p.descripcion, p.categoria_id, p.tipo, p.precio,
-     p.precio_100g, p.precio_250g, p.precio_costo ?? null, p.cantidad, p.es_oferta])
+     p.precio_100g, p.precio_250g, p.precio_costo ?? null, p.cantidad, p.es_oferta,
+     p.peso_pieza_kg ?? null, p.merma_pct ?? null, p.margen_kg_pct ?? null, p.margen_menor_250_pct ?? null,
+     p.margen_desde_250_pct ?? null])
   return { id: Number(r.rows[0]!.id), code: r.rows[0]!.code }
 }
+
+/** Columna de cada dato de pieza. */
+const PIECE_COLUMNS: Record<PieceField, string> = {
+  peso_pieza_kg: 'piece_weight_kg',
+  merma_pct: 'waste_pct',
+  margen_kg_pct: 'margin_kg_pct',
+  margen_menor_250_pct: 'margin_lt250_pct',
+  margen_desde_250_pct: 'margin_gte250_pct',
+}
+/** SET de los datos de pieza: de a pares (informado, valor) desde $16, en el orden de `PIECE_FIELDS`. */
+const PIECE_SET = PIECE_FIELDS.map((f, i) => {
+  const column = PIECE_COLUMNS[f]
+  return `${column} = CASE WHEN $${16 + 2 * i}::bool THEN $${17 + 2 * i}::numeric ELSE ${column} END`
+}).join(', ')
 
 /** Actualiza el catálogo de un producto y le suma `p.cantidad` al stock. Devuelve el stock resultante. */
 export async function updateProductAddStock(q: Queryable, id: number | string, p: ProductInput): Promise<number> {
   const r = await q.query<{ stock: number }>(
     `UPDATE products SET name=$2, brand=$3, name_key=$4, brand_key=$5, description=$6, category_id=$7, kind=$8::product_kind,
             price_unit=$9, price_100g=$10, price_250g=$11, cost_price = CASE WHEN $15::bool THEN $12::numeric ELSE cost_price END, is_offer=$13, stock = stock + $14::int,
-            last_entry_at = CASE WHEN $14::int > 0 THEN now() ELSE last_entry_at END, updated_at = now()
+            last_entry_at = CASE WHEN $14::int > 0 THEN now() ELSE last_entry_at END, updated_at = now(),
+            ${PIECE_SET}
      WHERE id=$1 RETURNING stock`,
     [id, p.nombre, p.marca, normalizeKey(p.nombre), normalizeKey(p.marca), p.descripcion, p.categoria_id, p.tipo, p.precio,
-     p.precio_100g, p.precio_250g, p.precio_costo ?? null, p.es_oferta, p.cantidad, p.precio_costo !== undefined])
+     p.precio_100g, p.precio_250g, p.precio_costo ?? null, p.es_oferta, p.cantidad, p.precio_costo !== undefined,
+     ...PIECE_FIELDS.flatMap((f) => [p[f] !== undefined, p[f] ?? null])])
   return r.rows[0]!.stock
 }
 

@@ -20,11 +20,22 @@ Qué normaliza y exige:
 | `categoria` | Obligatoria; tiene que ser una categoría existente (se compara sin tildes/mayúsculas y se devuelve con su nombre oficial + `categoria_id`). Se combina libremente con el `tipo`. |
 | `tipo` | Obligatorio: `pesable` o `unitario` (sin importar mayúsculas/tildes). |
 | Precios | Unitario (de cualquier categoría) o pesable de una categoría sin tramos: `precio` obligatorio (por unidad o **por kilo**) y `precio_100g/250g` prohibidos. Pesable de una categoría con tramos (Fiambres): `precio_100g` y `precio_250g` obligatorios y `precio` prohibido. `precio_costo` es opcional: vacío = no informado (producto nuevo → sin costo/NULL; existente → conserva el costo actual), `-` = sin costo (borra el de un existente), número ≥ 0 = costo; otra cosa es `INVALID`. Acepta `12,5` o `12.5`, máx. 2 decimales, entre 0 y 9.999.999,99; se devuelve como texto `"12.50"`. |
+| Datos de pieza | `peso_pieza_kg` (0,001 a 999.999,999), `merma_pct` (0 a 99,99), `margen_kg_pct` / `margen_menor_250_pct` / `margen_desde_250_pct` (0 a 9999,99). Opcionales: ausente o vacío = conserva, `null` = borra. `pieceFieldsFor(tipo, forma)` dice cuáles corresponden; los demás son `INVALID` si vienen y quedan en `null`. En pesables `precio_costo` es el costo de la pieza. |
 | `cantidad` | Obligatoria; entero 0–1.000.000. |
 | `distribuidor` | Opcional; mismas reglas de texto (máx. 80). |
 | `es_oferta` | Opcional; acepta `true/false`, `sí/no`, `1/0`; vacío = `false`. |
 
 Piezas internas: `parseText`, `parseMoney`, `parseQuantity`, `parseBoolean` (cada una devuelve `null` si el valor es inválido) y `FieldErrorCollector` (acumula los errores). Mensajes: `missingMsg(campo)` e `invalidMsg(campo)` son los textos exigidos por el cliente.
+
+`validatePreviewInput(raw)` valida la entrada de `POST /products/price-preview` y la pasa a las unidades enteras de `suggestPrice`.
+
+## `pricing.ts`
+Precio **sugerido** (calculadora); no interviene en el cobro. `suggestPrice(entrada)` recibe la modalidad (`unidad` / `kilo` / `tramos`), costo en centavos, peso en gramos y merma y recargos en centésimas de %. Aritmética `BigInt` con un solo redondeo al final:
+- unidad: `C × (10000 + G) / 10000`
+- por kilo: `C × 1000 × (10000 + G) / (W × (10000 − M))`
+- cada 100 g: `C × 100 × (10000 + G) / (W × (10000 − M))`
+
+En pesables `C` es el costo de la pieza; la merma se aplica una sola vez. Devuelve `null` en lo que no se puede calcular, con `missing` (datos faltantes) y `outOfRange` (resultados sobre 9.999.999,99).
 
 ## `classify.ts`
 `classifyRows(filas, codigosExistentes)` se usa en la carga masiva para separar las filas con código en tres grupos: **duplicadas dentro del archivo** (error), **existentes en el sistema** (advertencia) y **nuevas**. Las duplicadas no se cuentan como existentes ni nuevas.
