@@ -5,22 +5,33 @@ import {
 } from '../api/products'
 import { ApiError } from '../api/client'
 import { useCategories } from '../hooks/useCategories'
+import { useCalculo, useGananciaAnterior } from '../hooks/usePricePreview'
 import { useProductSuggestions } from '../hooks/useProductSuggestions'
 import { errorMessage, formErrorsFrom, withoutKey } from '../utils/apiErrors'
-import { parseMoneyText } from '../utils/format'
+import {
+  CAMPOS_PIEZA, datosDe, datosPiezaAEnviar, ganancias, numeroATexto, preciosSugeridos,
+  type CampoCalculo, type DatosCalculo,
+} from '../utils/calculo'
+import { formatMoney, parseMoneyText } from '../utils/format'
+import CamposCalculo from './CamposCalculo'
+import Ganancia from './Ganancia'
 import { IconoCandado } from './Iconos'
 import Modal from './Modal'
+import PrecioSugerido from './PrecioSugerido'
 import SuggestionList, { type SuggestionKeys } from './SuggestionList'
 
 interface Props {
   /** Si viene, el formulario edita ese producto; si no, es una carga nueva. */
   producto?: Producto
+  /** Carga nueva precargada desde la calculadora: cuenta como cambios sin guardar. `margen` = % de un unitario. */
+  inicial?: { datos: Partial<ProductoInput>; margen: string }
   onClose: () => void
 }
 
 const EMPTY_FORM: ProductoInput = {
   nombre: '', marca: '', categoria: '', tipo: 'unitario', descripcion: '', precio: '', precio_100g: '', precio_250g: '',
   precio_costo: '', cantidad: '', distribuidor: '', es_oferta: false,
+  peso_pieza_kg: '', merma_pct: '', margen_kg_pct: '', margen_menor_250_pct: '', margen_desde_250_pct: '',
 }
 
 /** Mismo tope que acepta el backend en `PATCH /products/:codigo/stock`. */
@@ -40,13 +51,25 @@ const MISSING_MESSAGES: Record<string, string> = {
 /** Para comparar el formulario con lo ya guardado: los textos, sin espacios de los bordes. */
 const comparable = (value: unknown) => (typeof value === 'string' ? value.trim() : value)
 
-const asText = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n))
+const IMPORTES = ['precio', 'precio_100g', 'precio_250g', 'precio_costo'] as const
+
+/** En pantalla los importes llevan coma; uno que sigue como estaba guardado se envía igual que se recibió (con punto). */
+function importesComoGuardados(form: ProductoInput, p: Producto | null): ProductoInput {
+  const out = { ...form }
+  for (const campo of IMPORTES) {
+    const n = p?.[campo]
+    if (n !== null && n !== undefined && out[campo] === numeroATexto(n)) out[campo] = String(n)
+  }
+  return out
+}
 
 /** Precarga el formulario con los datos de un producto (cantidad y distribuidor quedan vacíos: son del nuevo ingreso). */
 function formFromProduct(p: Producto): ProductoInput {
+  const { margen_pct: _margen, ...calculo } = datosDe(p)
   return {
-    nombre: p.nombre, marca: p.marca, categoria: p.categoria ?? '', tipo: p.tipo, descripcion: p.descripcion ?? '', precio: asText(p.precio),
-    precio_100g: asText(p.precio_100g), precio_250g: asText(p.precio_250g), precio_costo: asText(p.precio_costo), cantidad: '', distribuidor: '', es_oferta: p.es_oferta,
+    ...calculo,
+    nombre: p.nombre, marca: p.marca, categoria: p.categoria ?? '', tipo: p.tipo, descripcion: p.descripcion ?? '', precio: numeroATexto(p.precio),
+    precio_100g: numeroATexto(p.precio_100g), precio_250g: numeroATexto(p.precio_250g), cantidad: '', distribuidor: '', es_oferta: p.es_oferta,
   }
 }
 
@@ -60,11 +83,14 @@ function formFromProduct(p: Producto): ProductoInput {
  *  - carga sobre un existente (se elige uno del autocompletado): actualiza sus datos y suma stock;
  *  - edición (`producto`): cambia los datos del catálogo y, si se desbloquea el campo, el stock disponible.
  */
-export default function ProductFormModal({ producto, onClose }: Props) {
+export default function ProductFormModal({ producto, inicial, onClose }: Props) {
   const isEditing = !!producto
-  const [form, setForm] = useState<ProductoInput>(producto ? formFromProduct(producto) : EMPTY_FORM)
+  const [form, setForm] = useState<ProductoInput>(() => (producto ? formFromProduct(producto) : { ...EMPTY_FORM, ...inicial?.datos }))
   // Lo último cargado o guardado: si el formulario difiere, se pregunta antes de cerrar.
-  const [baseline, setBaseline] = useState(form)
+  const [baseline, setBaseline] = useState(() => (producto ? form : EMPTY_FORM))
+  // % de ganancia de los unitarios: solo sirve para el sugerido, no se guarda en el producto.
+  const [margen, setMargen] = useState(inicial?.margen ?? '')
+  const [baseMargen, setBaseMargen] = useState('')
   const [confirmingClose, setConfirmingClose] = useState(false)
   const [stockValue, setStockValue] = useState(producto ? String(producto.stock) : '')
   // El stock arranca bloqueado en cada apertura para evitar cambios por error.
@@ -107,7 +133,37 @@ export default function ProductFormModal({ producto, onClose }: Props) {
   // Aviso no bloqueante: el precio "llevando 250 gr o más" se espera igual o menor que el común.
   const tierPriceHigher = usesTiers && price100 !== null && price250 !== null && price250 > price100
 
+  // Producto ya guardado sobre el que se trabaja (edición o suma de stock).
+  const guardado = producto ?? existing
+  // Con una categoría todavía sin cargar no se sabe si va por tramos.
+  const modalidad = !isWeighable ? 'unidad' : form.categoria && !selectedCategory ? null : usesTiers ? 'tramos' : 'kilo'
+  const datosCalculo: DatosCalculo = {
+    precio_costo: form.precio_costo ?? '', peso_pieza_kg: form.peso_pieza_kg ?? '', merma_pct: form.merma_pct ?? '', margen_pct: margen,
+    margen_kg_pct: form.margen_kg_pct ?? '', margen_menor_250_pct: form.margen_menor_250_pct ?? '', margen_desde_250_pct: form.margen_desde_250_pct ?? '',
+  }
+  const calculo = useCalculo(modalidad, datosCalculo, guardado)
+  const anterior = useGananciaAnterior(guardado, calculo)
+  const lineasGanancia = selectedCategory ? ganancias(
+    modalidad,
+    { precio: parseMoneyText(String(form.precio ?? '')), precio_100g: price100, precio_250g: price250 },
+    calculo.costoBase,
+    anterior,
+  ) : []
+  const sugeridos = preciosSugeridos(modalidad, calculo.preview.data)
+  const usandoSugerido = sugeridos.length > 0 && sugeridos.every((s) => parseMoneyText(String(form[s.clave] ?? '')) === s.valor)
+
+  function usarCalculado() {
+    for (const { clave, valor } of sugeridos) setField(clave, numeroATexto(valor))
+  }
+
+  function setCalculo(campo: CampoCalculo, valor: string) {
+    if (campo !== 'margen_pct') return setField(campo, valor)
+    setMargen(valor)
+    setSuccess('')
+  }
+
   const hasChanges = (Object.keys(EMPTY_FORM) as (keyof ProductoInput)[]).some((key) => comparable(form[key]) !== comparable(baseline[key]))
+    || margen.trim() !== baseMargen
     || (!stockLocked && stockValue.trim() !== String(baseStock))
     || (newCategory !== null && newCategory.trim() !== '')
 
@@ -121,6 +177,8 @@ export default function ProductFormModal({ producto, onClose }: Props) {
   function resetForm(next: ProductoInput) {
     setForm(next)
     setBaseline(next)
+    setMargen('')
+    setBaseMargen('')
   }
 
   useEffect(() => {
@@ -134,6 +192,17 @@ export default function ProductFormModal({ producto, onClose }: Props) {
   function setField<K extends keyof ProductoInput>(key: K, value: ProductoInput[K]) {
     setForm((prev) => ({ ...prev, [key]: value }))
     setFieldErrors((prev) => withoutKey(prev, key))
+    setSuccess('')
+  }
+
+  /**
+   * Un precio por unidad no sirve por peso ni al revés: al cambiar el tipo se vacían los precios de venta para cargarlos
+   * de nuevo (lo guardado no cambia hasta guardar). Al volver al tipo de un producto existente, vuelven los suyos.
+   */
+  function setTipo(tipo: Tipo) {
+    const { precio, precio_100g, precio_250g } = guardado?.tipo === tipo ? baseline : EMPTY_FORM
+    setForm((prev) => (prev.tipo === tipo ? prev : { ...prev, tipo, precio, precio_100g, precio_250g }))
+    setFieldErrors((prev) => ['tipo', 'precio', 'precio_100g', 'precio_250g'].reduce(withoutKey, prev))
     setSuccess('')
   }
 
@@ -223,11 +292,14 @@ export default function ProductFormModal({ producto, onClose }: Props) {
       setFieldErrors({ stock: 'Ingresá un número entero entre 0 y 1.000.000, sin puntos ni comas.' })
       return
     }
+    const envio = importesComoGuardados(form, original)
     await editProduct(original.codigo, {
       nombre: form.nombre, marca: form.marca, categoria: form.categoria, tipo: form.tipo, descripcion: form.descripcion?.trim() ? form.descripcion : null,
-      precio_costo: form.precio_costo, es_oferta: form.es_oferta,
-      ...(usesTiers ? { precio_100g: form.precio_100g, precio_250g: form.precio_250g } : { precio: form.precio }),
+      precio_costo: envio.precio_costo, es_oferta: form.es_oferta,
+      ...(usesTiers ? { precio_100g: envio.precio_100g, precio_250g: envio.precio_250g } : { precio: envio.precio }),
+      ...datosPiezaAEnviar(modalidad, form, baseline),
     })
+    setBaseMargen(margen.trim())
     setBaseline(form) // el catálogo ya quedó guardado, aunque después falle el stock
     try {
       if (!stockLocked && newStock !== baseStock) await adjustStock(original.codigo, newStock)
@@ -239,8 +311,10 @@ export default function ProductFormModal({ producto, onClose }: Props) {
 
   /** Crea el producto o suma stock al existente elegido, y deja el formulario listo para otra carga. */
   async function saveLoad() {
+    const sinPieza = importesComoGuardados(form, existing)
+    for (const campo of CAMPOS_PIEZA) delete sinPieza[campo]
     const result = await loadProduct(
-      { ...form, ...(usesTiers ? { precio: '' } : { precio_100g: '', precio_250g: '' }) },
+      { ...sinPieza, ...datosPiezaAEnviar(modalidad, form, baseline), ...(usesTiers ? { precio: '' } : { precio_100g: '', precio_250g: '' }) },
       existing?.codigo,
     )
     notifyProductsChanged()
@@ -289,8 +363,8 @@ export default function ProductFormModal({ producto, onClose }: Props) {
           inputMode={extra.inputMode}
           autoComplete="off"
         />
-        {extra.help && <span className="ayuda" id={helpId}>{extra.help}</span>}
         {errorText(key)}
+        {extra.help && <span className="ayuda" id={helpId}>{extra.help}</span>}
       </div>
     )
   }
@@ -300,7 +374,7 @@ export default function ProductFormModal({ producto, onClose }: Props) {
   return (
     <>
       <Modal titulo={title} onClose={requestClose} bloqueado={submitting}>
-        <form className="form" ref={formRef} onSubmit={onSubmit} noValidate>
+        <form className="form form-producto" ref={formRef} onSubmit={onSubmit} noValidate>
           {/* Las regiones `status` existen vacías para que el lector de pantalla anuncie el texto cuando aparece. */}
           <div className="aviso" role="status">
             {existing && (
@@ -332,25 +406,35 @@ export default function ProductFormModal({ producto, onClose }: Props) {
             />
           </div>
 
-          {isEditing ? textField('marca', 'Marca') : (
+          {isEditing ? <div className="fila">{textField('marca', 'Marca')}</div> : (
             <div className="fila">
               {textField('marca', 'Marca')}
               {textField('distribuidor', 'Distribuidor')}
             </div>
           )}
 
-          <div className={fieldClass('categoria')}>
-            <label htmlFor={`${uid}-categoria`}>Categoría</label>
-            <select
-              {...controlProps('categoria', categoriesFailed ? `${uid}-categoria-carga` : undefined)}
-              name="categoria" value={form.categoria}
-              onChange={(e) => setField('categoria', e.target.value)}
-            >
-              <option value="">Elegí una categoría</option>
-              {categorias.map((c) => <option key={c.id} value={c.nombre}>{c.nombre}</option>)}
-            </select>
-            {errorText('categoria')}
-            {categoriesFailed && <span className="error" id={`${uid}-categoria-carga`}>No se pudieron cargar las categorías. Cerrá y volvé a abrir el formulario.</span>}
+          <div className="fila">
+            <div className={fieldClass('categoria')}>
+              <label htmlFor={`${uid}-categoria`}>Categoría</label>
+              <select
+                {...controlProps('categoria', categoriesFailed ? `${uid}-categoria-carga` : undefined)}
+                name="categoria" value={form.categoria}
+                onChange={(e) => setField('categoria', e.target.value)}
+              >
+                <option value="">Elegí una categoría</option>
+                {categorias.map((c) => <option key={c.id} value={c.nombre}>{c.nombre}</option>)}
+              </select>
+              {errorText('categoria')}
+              {categoriesFailed && <span className="error" id={`${uid}-categoria-carga`}>No se pudieron cargar las categorías. Cerrá y volvé a abrir el formulario.</span>}
+            </div>
+            <div className={fieldClass('tipo')}>
+              <label htmlFor={`${uid}-tipo`}>Tipo</label>
+              <select {...controlProps('tipo')} name="tipo" value={form.tipo} onChange={(e) => setTipo(e.target.value as Tipo)}>
+                <option value="unitario">Unitario (se vende por unidad)</option>
+                <option value="pesable">Pesable (se vende por peso)</option>
+              </select>
+              {errorText('tipo')}
+            </div>
           </div>
 
           {newCategory === null ? (
@@ -378,14 +462,64 @@ export default function ProductFormModal({ producto, onClose }: Props) {
             </div>
           )}
 
-          <div className={fieldClass('tipo')}>
-            <label htmlFor={`${uid}-tipo`}>Tipo</label>
-            <select {...controlProps('tipo')} name="tipo" value={form.tipo} onChange={(e) => setField('tipo', e.target.value as Tipo)}>
-              <option value="unitario">Unitario (se vende por unidad)</option>
-              <option value="pesable">Pesable (se vende por peso)</option>
-            </select>
-            {errorText('tipo')}
-          </div>
+          <section className="bloque" aria-labelledby={`${uid}-costo-titulo`}>
+            <h3 id={`${uid}-costo-titulo`}>Costo y ganancia</h3>
+            <div className="form">
+              <CamposCalculo
+                modalidad={modalidad} pesable={isWeighable} valores={datosCalculo} errores={calculo.evaluacion.errores}
+                erroresServidor={fieldErrors} onChange={setCalculo} guardado={guardado}
+              />
+            </div>
+            {isWeighable && !form.categoria && <p className="apagado">Elegí una categoría para ver los % de ganancia que corresponden.</p>}
+            <PrecioSugerido conTitulo calculo={calculo} yaUsado={usandoSugerido} bloqueado={!selectedCategory} onUsar={usarCalculado} />
+          </section>
+
+          {!selectedCategory ? (
+            <p className="apagado">
+              {parseMoneyText(String(form.precio ?? '')) === null
+                ? 'Elegí una categoría para cargar el precio de venta.'
+                : `Elegí una categoría para ver el precio de venta (${formatMoney(parseMoneyText(String(form.precio))!)} ya cargado).`}
+            </p>
+          ) : usesTiers ? (
+            <div className="fila">
+              {textField('precio_100g', 'Precio de venta por 100 gr', { inputMode: 'decimal' })}
+              {textField('precio_250g', 'Precio por 100 gr (desde 250 gr)', { inputMode: 'decimal' })}
+            </div>
+          ) : (
+            textField('precio', isWeighable ? 'Precio de venta por kilo' : 'Precio de venta', { inputMode: 'decimal' })
+          )}
+
+          <Ganancia modo="formulario" lineas={lineasGanancia} />
+          {usesTiers && (
+            <div className="aviso" role="status">
+              {tierPriceHigher && 'El precio llevando 250 gr o más es mayor que el común. Revisá que los dos sean por 100 gr.'}
+            </div>
+          )}
+
+          {producto
+            ? (
+              <div className={fieldClass('stock')}>
+                <label htmlFor="stock-disponible">{isWeighable ? 'Stock disponible (piezas)' : 'Stock disponible'}</label>
+                <div className="campo-candado">
+                  <input
+                    id="stock-disponible" name="stock" ref={stockRef} value={stockValue} readOnly={stockLocked}
+                    inputMode="numeric" autoComplete="off" aria-invalid={!!fieldErrors.stock}
+                    aria-describedby={fieldErrors.stock ? `${uid}-stock-error` : undefined}
+                    onChange={(e) => { setStockValue(e.target.value); setFieldErrors((prev) => withoutKey(prev, 'stock')) }}
+                  />
+                  <button
+                    ref={lockButtonRef} type="button" className="candado" onClick={() => void toggleStockLock(producto)}
+                    disabled={checkingStock} aria-busy={checkingStock}
+                    aria-label={stockLocked ? 'Desbloquear stock' : 'Bloquear stock'}
+                    title={stockLocked ? 'Desbloquear para editar el stock' : 'Bloquear y volver al stock original'}
+                  >
+                    <IconoCandado abierto={!stockLocked} />
+                  </button>
+                </div>
+                {errorText('stock')}
+              </div>
+            )
+            : textField('cantidad', isWeighable ? 'Cantidad ingresada (piezas)' : 'Cantidad ingresada', { inputMode: 'numeric' })}
 
           <div className={fieldClass('descripcion')}>
             <label htmlFor={`${uid}-descripcion`}>Descripción (opcional)</label>
@@ -395,50 +529,6 @@ export default function ProductFormModal({ producto, onClose }: Props) {
               onChange={(e) => setField('descripcion', e.target.value)}
             />
             {errorText('descripcion')}
-          </div>
-
-          {!selectedCategory ? (
-            <p className="apagado">Elegí una categoría para cargar el precio de venta.</p>
-          ) : usesTiers ? (
-            <>
-              <div className="fila">
-                {textField('precio_100g', 'Precio de venta por 100 gr', { inputMode: 'decimal' })}
-                {textField('precio_250g', 'Precio por 100 gr (desde 250 gr)', { inputMode: 'decimal' })}
-              </div>
-              <div className="aviso" role="status">
-                {tierPriceHigher && 'El precio llevando 250 gr o más es mayor que el común. Revisá que los dos sean por 100 gr.'}
-              </div>
-            </>
-          ) : (
-            textField('precio', isWeighable ? 'Precio de venta por kilo' : 'Precio de venta', { inputMode: 'decimal' })
-          )}
-
-          <div className="fila">
-            {textField('precio_costo', 'Precio del costo (opcional)', { inputMode: 'text', help: 'Vacío: no se informa. Un guion (-): sin costo.' })}
-            {producto
-              ? (
-                <div className={fieldClass('stock')}>
-                  <label htmlFor="stock-disponible">Stock disponible</label>
-                  <div className="campo-candado">
-                    <input
-                      id="stock-disponible" name="stock" ref={stockRef} value={stockValue} readOnly={stockLocked}
-                      inputMode="numeric" autoComplete="off" aria-invalid={!!fieldErrors.stock}
-                      aria-describedby={fieldErrors.stock ? `${uid}-stock-error` : undefined}
-                      onChange={(e) => { setStockValue(e.target.value); setFieldErrors((prev) => withoutKey(prev, 'stock')) }}
-                    />
-                    <button
-                      ref={lockButtonRef} type="button" className="candado" onClick={() => void toggleStockLock(producto)}
-                      disabled={checkingStock} aria-busy={checkingStock}
-                      aria-label={stockLocked ? 'Desbloquear stock' : 'Bloquear stock'}
-                      title={stockLocked ? 'Desbloquear para editar el stock' : 'Bloquear y volver al stock original'}
-                    >
-                      <IconoCandado abierto={!stockLocked} />
-                    </button>
-                  </div>
-                  {errorText('stock')}
-                </div>
-              )
-              : textField('cantidad', 'Cantidad ingresada', { inputMode: 'numeric' })}
           </div>
 
           <label className="check">

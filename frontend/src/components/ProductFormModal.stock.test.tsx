@@ -39,7 +39,7 @@ function abrir(over: Parameters<typeof producto>[0] = {}) {
   const onClose = vi.fn()
   const user = userEvent.setup()
   const view = render(<ProductFormModal producto={producto(over)} onClose={onClose} />)
-  const campo = () => screen.getByLabelText<HTMLInputElement>('Stock disponible', { selector: 'input' })
+  const campo = () => screen.getByLabelText<HTMLInputElement>(/^Stock disponible/, { selector: 'input' })
   const desbloquear = async () => {
     await user.click(screen.getByRole('button', { name: 'Desbloquear stock' }))
     await screen.findByRole('button', { name: 'Bloquear stock' })

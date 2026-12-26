@@ -56,13 +56,15 @@ export async function buildApp({ db, config, logStream, printer }: AppDeps): Pro
     return { status: 'ok', db: 'up' }
   })
 
+  const ticketPrinter = printer ?? createPrinter(config) // misma impresora para etiquetas y comprobantes
+
   await app.register(async (api) => {
     await api.register(authRoutes, { prefix: '/auth', config })
     await api.register(async (priv) => { await priv.register(categoryRoutes, { db })
       await priv.register(productRoutes, { db })
       await priv.register(importRoutes, { db, config })
-      await priv.register(labelRoutes, { db, printer: printer ?? createPrinter(config) })
-      await priv.register(saleRoutes, { db })
+      await priv.register(labelRoutes, { db, printer: ticketPrinter })
+      await priv.register(saleRoutes, { db, printer: ticketPrinter })
     })
   }, { prefix: '/api/v1' })
 

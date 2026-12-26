@@ -1,7 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react'
 import { previewLabel, WEIGHT_MAX_G, WEIGHT_MIN_G } from '../api/labels'
 import { notifyProductsChanged, type Producto } from '../api/products'
-import { createSale, FORMAS_DE_PAGO, notifySalesChanged, type FormaPago } from '../api/sales'
+import { createSale, FORMAS_DE_PAGO, notifySalesChanged, type FormaPago, type Venta } from '../api/sales'
 import { useProductSuggestions } from '../hooks/useProductSuggestions'
 import { errorMessage, formErrorsFrom, withoutKey } from '../utils/apiErrors'
 import { formatMoney, parseMoneyText } from '../utils/format'
@@ -14,6 +14,9 @@ interface Linea { producto: Producto; cantidad: string }
 const toCents = (n: number) => Math.round(n * 100)
 /** Entero positivo si el texto lo es; si no, null. */
 const parseQty = (text: string) => (/^\d{1,7}$/.test(text.trim()) && Number(text) > 0 ? Number(text) : null)
+
+/** Clave de un precio por peso: `codigo:gramos`. */
+const clavePrecio = (codigo: string, gramos: number | null) => `${codigo}:${gramos}`
 
 /** Cantidad válida de una línea según el tipo: unidades hasta el stock; gramos dentro del rango de etiquetas. */
 function validQty(l: Linea): number | null {
@@ -29,13 +32,15 @@ function validQty(l: Linea): number | null {
  * Fiambres: peso en gramos; su precio lo calcula el backend (mismo cálculo que las etiquetas) y no descuentan stock.
  * El total definitivo lo vuelve a calcular el backend al confirmar.
  */
-export default function SaleFormModal({ onClose }: { onClose: () => void }) {
+export default function SaleFormModal({ onClose, onRegistrada }: { onClose: () => void; onRegistrada?: (venta: Venta) => void }) {
   const [busqueda, setBusqueda] = useState('')
   const [lineas, setLineas] = useState<Linea[]>([])
   const [formaPago, setFormaPago] = useState<FormaPago>('efectivo')
   const [pago, setPago] = useState('')
   // Precio de las líneas por peso, calculado por el backend: clave `codigo:gramos`.
   const [preciosPeso, setPreciosPeso] = useState<Record<string, number>>({})
+  // Líneas cuyo precio no se pudo obtener (misma clave): no se vuelven a pedir solas.
+  const [fallos, setFallos] = useState<Record<string, { mensaje: string; reintentar: boolean }>>({})
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [generalError, setGeneralError] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -46,27 +51,34 @@ export default function SaleFormModal({ onClose }: { onClose: () => void }) {
     const pendientes = lineas
       .filter((l) => l.producto.tipo === 'pesable' && validQty(l) !== null)
       .map((l) => ({ codigo: l.producto.codigo, gramos: validQty(l)! }))
-      .filter((p) => preciosPeso[`${p.codigo}:${p.gramos}`] === undefined)
+      .filter((p) => preciosPeso[clavePrecio(p.codigo, p.gramos)] === undefined && !fallos[clavePrecio(p.codigo, p.gramos)])
     if (pendientes.length === 0) return
     const timer = setTimeout(() => {
       for (const p of pendientes) {
+        const clave = clavePrecio(p.codigo, p.gramos)
+        const fallar = (mensaje: string, reintentar: boolean) => setFallos((prev) => ({ ...prev, [clave]: { mensaje, reintentar } }))
         previewLabel({ codigo: p.codigo, peso_g: p.gramos })
-          .then((r) => { if (r.precio !== null) setPreciosPeso((prev) => ({ ...prev, [`${p.codigo}:${p.gramos}`]: r.precio! })) })
-          .catch(() => undefined)
+          .then((r) => {
+            if (r.precio === null) fallar('Este producto no tiene precio cargado.', false)
+            else setPreciosPeso((prev) => ({ ...prev, [clave]: r.precio! }))
+          })
+          .catch((e) => fallar(errorMessage(e, 'No se pudo calcular el precio.'), true))
       }
     }, 250)
     return () => clearTimeout(timer)
-  }, [lineas, preciosPeso])
+  }, [lineas, preciosPeso, fallos])
 
   /** Subtotal en centavos de una línea, o null si todavía no se puede calcular. */
   function subtotalCents(l: Linea): number | null {
     const q = validQty(l)
     if (q === null) return null
     if (l.producto.tipo === 'unitario') return toCents(l.producto.precio ?? 0) * q
-    const price = preciosPeso[`${l.producto.codigo}:${q}`]
+    const price = preciosPeso[clavePrecio(l.producto.codigo, q)]
     return price === undefined ? null : toCents(price)
   }
 
+  const claveDe = (l: Linea) => clavePrecio(l.producto.codigo, validQty(l))
+  const hayFallo = lineas.some((l) => fallos[claveDe(l)])
   const subtotals = lineas.map(subtotalCents)
   const listo = lineas.length > 0 && subtotals.every((s) => s !== null)
   const totalCents = subtotals.reduce<number>((sum, s) => sum + (s ?? 0), 0)
@@ -89,13 +101,14 @@ export default function SaleFormModal({ onClose }: { onClose: () => void }) {
     ev.preventDefault()
     setFieldErrors({}); setGeneralError(''); setSubmitting(true)
     try {
-      await createSale({
+      const venta = await createSale({
         items: lineas.map((l) => ({ codigo: l.producto.codigo, cantidad: validQty(l)! })),
         forma_pago: formaPago,
         ...(formaPago === 'efectivo' ? { pago_cliente: pago.trim() } : {}),
       })
       notifySalesChanged()
       notifyProductsChanged()
+      onRegistrada?.(venta)
       onClose()
     } catch (e) {
       const { byField, general } = formErrorsFrom(e)
@@ -142,6 +155,21 @@ export default function SaleFormModal({ onClose }: { onClose: () => void }) {
                   </label>
                   <div className="carrito-subtotal">{subtotals[i] === null ? '—' : formatMoney(subtotals[i]! / 100)}</div>
                   <button type="button" className="icon-btn" aria-label={`Quitar ${l.producto.nombre}`} onClick={() => quitar(l.producto.codigo)}>×</button>
+                  {pesable && validQty(l) !== null && subtotals[i] === null && (
+                    fallos[claveDe(l)] ? (
+                      <div className="carrito-estado">
+                        <span className="error" role="alert">{fallos[claveDe(l)]!.mensaje}</span>
+                        {fallos[claveDe(l)]!.reintentar && (
+                          <button
+                            type="button" className="btn secundario reintentar" aria-label={`Reintentar precio de ${l.producto.nombre}`}
+                            onClick={() => setFallos((prev) => withoutKey(prev, claveDe(l)))}
+                          >
+                            Reintentar
+                          </button>
+                        )}
+                      </div>
+                    ) : <div className="carrito-estado apagado">Calculando…</div>
+                  )}
                 </li>
               )
             })}
@@ -149,6 +177,7 @@ export default function SaleFormModal({ onClose }: { onClose: () => void }) {
         )}
 
         <div className="carrito-total"><span>Total</span><strong>{formatMoney(totalCents / 100)}</strong></div>
+        {hayFallo && <div className="error">Falta el precio de un producto.</div>}
 
         <div className="fila">
           <label className={fieldErrors.forma_pago ? 'campo con-error' : 'campo'}>

@@ -18,7 +18,9 @@ const NAME_COLS = 25 // fuente "3" (16 pt de ancho) sobre 432 pt
 /** Deja solo texto imprimible en latin1 (CP1252): sin comillas, barras ni caracteres de control → sin inyección TSPL. */
 export function sanitize(s: string): string {
   let out = ''
-  for (const ch of s.normalize('NFC')) {
+  // Reemplazos legibles para caracteres habituales fuera de latin1 (las comillas tipográficas pasan a simples).
+  const text = s.normalize('NFC').replace(/€/g, 'EUR').replace(/[‘’‚“”„]/g, "'").replace(/[–—]/g, '-').replace(/…/g, '...')
+  for (const ch of text) {
     const c = ch.codePointAt(0)!
     if (c === 0x22 || c === 0x5c) out += "'"
     else if (c < 0x20 || (c >= 0x7f && c < 0xa0)) out += ' '
@@ -52,13 +54,13 @@ export function formatDateTime(d: Date): string {
   return `${p.day}/${p.month}/${p.year} ${p.hour}:${p.minute}`
 }
 
-/** Parte el nombre en hasta 2 líneas de `cols` caracteres, truncando con "...". */
+/** Parte el nombre en hasta 2 líneas de `cols` caracteres (las palabras más largas se parten); lo que no entra se marca con "...". */
 export function wrapName(name: string, cols = NAME_COLS): string[] {
   const words = name.split(' ').filter(Boolean)
+    .flatMap((w) => Array.from({ length: Math.ceil(w.length / cols) }, (_, i) => w.slice(i * cols, (i + 1) * cols)))
   const lines: string[] = []
   let cur = ''
-  for (const w of words) {
-    const word = w.length > cols ? w.slice(0, cols) : w
+  for (const word of words) {
     if (!cur) cur = word
     else if ((cur + ' ' + word).length <= cols) cur += ' ' + word
     else { lines.push(cur); cur = word }
@@ -77,6 +79,7 @@ export const LABEL_H = 344
 export const FONT_DOTS = {
   '2': { w: 12, h: 20 },
   '3': { w: 16, h: 24 },
+  '4': { w: 24, h: 32 },
   '5': { w: 32, h: 48 },
 } as const
 
@@ -122,6 +125,9 @@ export function layoutLabel(d: LabelData): LabelElement[] {
   })
 }
 
+/** Comando TSPL que dibuja un texto (ya sanitizado). */
+export const textCommand = (e: LabelElement) => `TEXT ${e.x},${e.y},"${e.font}",0,1,1,"${e.text}"`
+
 /** Comandos TSPL (en latin1) para imprimir una etiqueta de 54 × 43 mm. */
 export function buildLabelTspl(d: LabelData): Buffer {
   const cmds: string[] = [
@@ -132,7 +138,7 @@ export function buildLabelTspl(d: LabelData): Buffer {
     'DIRECTION 1',
     'CODEPAGE 1252',
     'CLS',
-    ...layoutLabel(d).map((e) => `TEXT ${e.x},${e.y},"${e.font}",0,1,1,"${e.text}"`),
+    ...layoutLabel(d).map(textCommand),
     'PRINT 1,1',
   ]
   return Buffer.from(cmds.join('\r\n') + '\r\n', 'latin1')
@@ -141,16 +147,19 @@ export function buildLabelTspl(d: LabelData): Buffer {
 const xmlEscape = (s: string) =>
   s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!)
 
-/**
- * Vista previa aproximada de la etiqueta como SVG (se genera al vuelo, no se guarda).
- * Cada texto se ajusta al ancho que ocuparía con la fuente interna de la impresora.
- */
+/** Texto SVG ajustado al ancho que ocuparía con la fuente interna de la impresora. */
+export function svgText(e: LabelElement): string {
+  const f = FONT_DOTS[e.font]
+  return `<text x="${e.x}" y="${e.y + Math.round(f.h * 0.8)}" font-size="${Math.round(f.h * 0.95)}" textLength="${e.text.length * f.w}" lengthAdjust="spacingAndGlyphs">${xmlEscape(e.text)}</text>`
+}
+
+/** Hoja SVG blanca de `width` × `height` puntos con `body` dibujado en negro. */
+export const svgPage = (width: number, height: number, body: string) =>
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${height}" width="${width}" height="${height}">`
+  + `<rect width="${width}" height="${height}" fill="#fff"/>`
+  + `<g font-family="Consolas, 'Courier New', monospace" fill="#000">${body}</g></svg>`
+
+/** Vista previa aproximada de la etiqueta como SVG (se genera al vuelo, no se guarda). */
 export function renderLabelSvg(d: LabelData): string {
-  const body = layoutLabel(d).map((e) => {
-    const f = FONT_DOTS[e.font]
-    return `<text x="${e.x}" y="${e.y + Math.round(f.h * 0.8)}" font-size="${Math.round(f.h * 0.95)}" textLength="${e.text.length * f.w}" lengthAdjust="spacingAndGlyphs">${xmlEscape(e.text)}</text>`
-  }).join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${LABEL_W} ${LABEL_H}" width="${LABEL_W}" height="${LABEL_H}">`
-    + `<rect width="${LABEL_W}" height="${LABEL_H}" fill="#fff"/>`
-    + `<g font-family="Consolas, 'Courier New', monospace" fill="#000">${body}</g></svg>`
+  return svgPage(LABEL_W, LABEL_H, layoutLabel(d).map(svgText).join(''))
 }

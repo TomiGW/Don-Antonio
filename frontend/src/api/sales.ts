@@ -66,6 +66,12 @@ export const createSale = (input: VentaInput) => api<Venta>('POST', '/sales', in
 export const deleteSale = (id: string, devolverStock = true) =>
   api<{ id: string; unidades_devueltas: number }>('DELETE', `/sales/${encodeURIComponent(id)}${devolverStock ? '' : '?devolver_stock=false'}`)
 
+/** Vista previa (SVG) del comprobante interno de una venta. */
+export const previewReceipt = (id: string) => api<{ svg: string }>('GET', `/sales/${encodeURIComponent(id)}/receipt`)
+
+/** Imprime el comprobante; el backend lo arma con lo guardado de la venta. */
+export const printReceipt = (id: string) => api<{ id: string; impreso: true }>('POST', `/sales/${encodeURIComponent(id)}/receipt`)
+
 export const getSalesStats = () => api<Stats>('GET', '/sales/stats')
 
 /** Descarga el historial completo de ventas en Excel. */

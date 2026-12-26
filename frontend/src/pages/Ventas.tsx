@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { cantidadLabel, deleteSale, FORMAS_DE_PAGO, listSales, onSalesChanged, notifySalesChanged, type Venta } from '../api/sales'
 import { notifyProductsChanged } from '../api/products'
-import { IconoTacho } from '../components/Iconos'
+import FacturaModal from '../components/FacturaModal'
+import { IconoImpresora, IconoTacho } from '../components/Iconos'
 import Modal from '../components/Modal'
 import PageHead from '../components/PageHead'
 import SaleFormModal from '../components/SaleFormModal'
@@ -31,6 +32,9 @@ export default function Ventas() {
   const [aviso, setAviso] = useState('')
   const [nueva, setNueva] = useState(false)
   const [confirmar, setConfirmar] = useState<Venta | null>(null)
+  const [factura, setFactura] = useState<{ venta: Venta; recienRegistrada: boolean } | null>(null)
+  const botonNueva = useRef<HTMLButtonElement>(null)
+  const enfocarNueva = useRef(false)
   // Borrado en curso: qué botón se apretó.
   const [borrando, setBorrando] = useState<'devolver' | 'sin-devolver' | null>(null)
 
@@ -47,6 +51,18 @@ export default function Ventas() {
   // eslint-disable-next-line react-hooks/set-state-in-effect -- sincroniza el listado con la API
   useEffect(() => { void cargar() }, [cargar])
   useEffect(() => onSalesChanged(() => void cargar()), [cargar])
+
+  // Al cerrar la factura el Modal devuelve el foco a la fila; si ese botón ya no está (o venía del alta), va a "Nueva venta".
+  useEffect(() => {
+    if (factura || !enfocarNueva.current) return
+    enfocarNueva.current = false
+    botonNueva.current?.focus()
+  }, [factura])
+
+  function cerrarFactura() {
+    enfocarNueva.current = !!factura?.recienRegistrada || !items.some((v) => v.id === factura?.venta.id)
+    setFactura(null)
+  }
 
   async function eliminar(devolver: boolean) {
     if (!confirmar) return
@@ -77,7 +93,7 @@ export default function Ventas() {
       <div className="barra-productos">
         <span className="apagado">{total} {total === 1 ? 'venta' : 'ventas'}</span>
         <span className="topbar-spacer" />
-        <button className="btn" onClick={() => { setAviso(''); setNueva(true) }}>Nueva venta</button>
+        <button ref={botonNueva} className="btn" onClick={() => { setAviso(''); setNueva(true) }}>Nueva venta</button>
       </div>
 
       {aviso && <div className="exito" role="status">{aviso}</div>}
@@ -120,9 +136,14 @@ export default function Ventas() {
                       : <>Pagó {formatMoney(v.pago_cliente)}<br /><span className="apagado">Vuelto {formatMoney(v.vuelto ?? 0)}</span></>}
                   </td>
                   <td>
-                    <button type="button" className="btn secundario btn-icono peligro-txt" aria-label="Eliminar" title="Eliminar" onClick={() => setConfirmar(v)}>
-                      <IconoTacho />
-                    </button>
+                    <div className="acciones-venta">
+                      <button type="button" className="btn secundario btn-icono" aria-label={`Imprimir factura de ${v.id}`} title="Imprimir factura" onClick={() => setFactura({ venta: v, recienRegistrada: false })}>
+                        <IconoImpresora />
+                      </button>
+                      <button type="button" className="btn secundario btn-icono peligro-txt" aria-label="Eliminar" title="Eliminar" onClick={() => setConfirmar(v)}>
+                        <IconoTacho />
+                      </button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -141,7 +162,9 @@ export default function Ventas() {
         </div>
       )}
 
-      {nueva && <SaleFormModal onClose={() => setNueva(false)} />}
+      {nueva && <SaleFormModal onClose={() => setNueva(false)} onRegistrada={(venta) => setFactura({ venta, recienRegistrada: true })} />}
+
+      {factura && <FacturaModal venta={factura.venta} recienRegistrada={factura.recienRegistrada} onClose={cerrarFactura} />}
 
       {confirmar && (
         <Modal titulo="Eliminar venta" onClose={() => setConfirmar(null)} ancho={aDevolver > 0 ? 600 : 460}>

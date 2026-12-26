@@ -18,7 +18,7 @@ let codigo = ''
 
 test.beforeAll(async ({ browser, playwright }) => {
   if (!hayCredenciales) return
-  const baseURL = 'http://localhost:5173'
+  const baseURL = process.env.E2E_BASE_URL ?? 'http://localhost:5173'
   const ctx = await playwright.request.newContext({ baseURL })
   api = new ApiE2E(ctx)
   await api.login()
@@ -117,7 +117,10 @@ test('registrar una venta con ese producto descuenta stock y aparece en Ventas',
   await dialogo.getByLabel('Paga con').fill('10000')
   await expect(dialogo).toContainText('Vuelto a entregar')
   await dialogo.getByRole('button', { name: 'Registrar venta' }).click()
-  await expect(dialogo).toBeHidden()
+  // Tras registrar se ofrece la factura: se descarta sin imprimir.
+  const factura = page.getByRole('dialog', { name: 'Venta registrada' })
+  await factura.getByRole('button', { name: 'Ahora no' }).click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   const fila = page.locator('tr', { hasText: NOMBRE })
   await expect(fila).toHaveCount(1)
   await expect(fila).toContainText('Efectivo')

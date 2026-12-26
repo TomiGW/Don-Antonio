@@ -30,7 +30,7 @@ Quién implementa cada ruta: auth → [`modules/auth/routes.ts`](../backend/src/
 | 422 | `INSUFFICIENT_STOCK` | Una venta pide más unidades de un unitario que las disponibles (no se guarda nada). |
 | 422 | `MISSING_COLUMN`, `EMPTY_FILE`, `TOO_MANY_ROWS`, `TOO_LARGE_UNCOMPRESSED`, `PARSE_FAILED` | Problemas del archivo Excel (ver [carga masiva](backend/carga-masiva.md)). |
 | 429 | `RATE_LIMITED` | Demasiadas solicitudes. |
-| 502 | `PRINTER_ERROR` | No se pudo imprimir la etiqueta. |
+| 502 | `PRINTER_ERROR` | No se pudo imprimir la etiqueta o el comprobante de venta. |
 | 500 | `INTERNAL` | Error no esperado (el detalle va solo al log del servidor). |
 
 ## Límites
@@ -39,6 +39,7 @@ Quién implementa cada ruta: auth → [`modules/auth/routes.ts`](../backend/src/
 | Solicitudes por minuto y por IP | 600 | `RATE_LIMIT_MAX` |
 | Intentos de login por minuto | 5 | `LOGIN_RATE_LIMIT_MAX` |
 | Etiquetas por minuto | 30 | — |
+| Comprobantes impresos por minuto | 30 | — |
 | Filas por Excel | 5.000 | `IMPORT_MAX_ROWS` |
 | Tamaño del Excel | 2 MB | `IMPORT_MAX_FILE_BYTES` |
 | Cuerpo JSON | 256 KB | — |
@@ -63,14 +64,17 @@ Quién implementa cada ruta: auth → [`modules/auth/routes.ts`](../backend/src/
 
 ## Productos
 
-El objeto producto de las respuestas: `{codigo, nombre, marca, descripcion, categoria, tipo, precio, precio_100g, precio_250g, precio_costo, stock, es_oferta}` (precios `null` cuando no aplican). `categoria` es el nombre de la categoría (`null` solo en productos viejos que todavía no tienen una) y `tipo` (`pesable` / `unitario`) **se elige al cargar** y se combina con cualquier categoría. Precios: un unitario usa `precio` (por unidad); un pesable de *Fiambres* usa `precio_100g` + `precio_250g` (ambos por cada 100 g; el segundo se aplica desde 250 g); un pesable de cualquier otra categoría usa `precio` como **precio por kilo**. Los que no corresponden se rechazan. Ver [`modelo-de-datos.md`](modelo-de-datos.md).
+El objeto producto de las respuestas: `{codigo, nombre, marca, descripcion, categoria, tipo, precio, precio_100g, precio_250g, precio_costo, stock, es_oferta, peso_pieza_kg, merma_pct, margen_kg_pct, margen_menor_250_pct, margen_desde_250_pct}` (precios `null` cuando no aplican). `categoria` es el nombre de la categoría (`null` solo en productos viejos que todavía no tienen una) y `tipo` (`pesable` / `unitario`) **se elige al cargar** y se combina con cualquier categoría. Precios: un unitario usa `precio` (por unidad); un pesable de *Fiambres* usa `precio_100g` + `precio_250g` (ambos por cada 100 g; el segundo se aplica desde 250 g); un pesable de cualquier otra categoría usa `precio` como **precio por kilo**. Los que no corresponden se rechazan. Ver [`modelo-de-datos.md`](modelo-de-datos.md).
+
+`precio_costo` es por unidad en un unitario y **por pieza completa** en un pesable. Datos de pieza (opcionales, `null` si no hay): `peso_pieza_kg` (> 0, hasta 3 decimales), `merma_pct` (0 a 99,99) y los recargos `margen_kg_pct`, `margen_menor_250_pct`, `margen_desde_250_pct` (0 a 9999,99). Se aceptan en `POST /products` y `PATCH /products/:codigo`: ausente o `""` conserva, `null` borra. Un unitario no admite ninguno y un pesable por kilo no admite los dos de 250 g (`INVALID`); al cambiar de tipo o categoría los que dejan de corresponder se limpian. Guardarlos no cambia ningún precio.
 
 | Ruta | Descripción |
 |---|---|
 | `POST /products` | **Carga manual.** Cuerpo: `nombre, marca, categoria, descripcion?, precio*, precio_costo? (vacío = conserva/NULL; `"-"` = sin costo), cantidad, distribuidor?, es_oferta?, codigo?`. **Sin `codigo`** crea el producto (código autogenerado). **Con `codigo`** actualiza el catálogo del existente y **suma** `cantidad` al stock. Respuesta: `{codigo, accion: "created"\|"stock_added"\|"updated", stock}`. |
 | `GET /products?q=&limit=&offset=` | Listado paginado de activos, ordenado por nombre. `q` busca por nombre (sin tildes/mayúsculas) o por código (prefijo). `limit` 1–200 (50 por defecto). Respuesta: `{items[], total}`; cada ítem trae además `ultimo_ingreso`. |
+| `POST /products/price-preview` | **Calculadora** (precio sugerido; no lee ni escribe productos). Cuerpo: `modalidad` (`unidad` \| `kilo` \| `tramos`), `precio_costo?, peso_pieza_kg?, merma_pct?, margen_pct?` (solo `unidad`), `margen_kg_pct?, margen_menor_250_pct?, margen_desde_250_pct?`. Respuesta `{modalidad, precio, precio_100g, precio_250g, precio_kg_referencia, costo_kg, faltan[], fuera_de_rango[]}`: lo que no se puede calcular va en `null`; un dato faltante se lista en `faltan` (no es error); formato inválido → 400. `precio` es por unidad o por kilo según la modalidad; `precio_100g`/`precio_250g` son por cada 100 g; `precio_kg_referencia` y `costo_kg` son informativos. |
 | `GET /products/suggest?q=` | Autocompletado: hasta 10 productos; primero los que **empiezan** con el texto. Respuesta `{items[]}`. |
-| `PATCH /products/:codigo` | Edita campos del catálogo (todos opcionales, al menos uno): `nombre, marca, descripcion, categoria, tipo, precio, precio_100g, precio_250g, precio_costo, es_oferta` (`descripcion: null` la borra). No cambia `stock` ni `codigo`. Si el cambio de `tipo` o `categoria` cambia la forma del precio (unidad ↔ kilo ↔ tramos de Fiambres) hay que enviar los precios nuevos. Respuesta `{codigo}`. |
+| `PATCH /products/:codigo` | Edita campos del catálogo (todos opcionales, al menos uno): `nombre, marca, descripcion, categoria, tipo, precio, precio_100g, precio_250g, precio_costo, es_oferta` y los datos de pieza (`descripcion: null` la borra). No cambia `stock` ni `codigo`. Si el cambio de `tipo` o `categoria` cambia la forma del precio (unidad ↔ kilo ↔ tramos de Fiambres) hay que enviar los precios nuevos. Respuesta `{codigo}`. |
 | `PATCH /products/:codigo/stock` `{stock}` | Fija el stock a mano (valor absoluto, entero ≥ 0), en unitarios y pesables. Registra un movimiento de ajuste. |
 | `DELETE /products` `{codes: [...]}` | Borrado lógico de 1 a 500 códigos. Respuesta `{deleted[], warnings[]}`: los códigos inexistentes no fallan, vuelven en `warnings`. |
 
@@ -105,6 +109,8 @@ Ventas manuales, sin facturación. **No se editan** (no hay `PATCH`/`PUT`). El o
 | `GET /sales?limit=&offset=` | Historial paginado (más nuevas primero, sin las borradas). `limit` 1–200 (50 por defecto). `{items[], total}`. |
 | `DELETE /sales/:id?devolver_stock=true\|false` | Borrado lógico (la reconfirmación la pide el frontend). Con `devolver_stock=true` (por defecto) devuelve al stock las unidades de los unitarios (movimiento `sale_reversal`); con `false` no registra movimiento ni cambia el stock. Otro valor ⇒ 400. Los fiambres no se tocan. `{id, unidades_devueltas}`. |
 | `GET /sales/stats` | Últimos 30 días (con hoy, hora de Buenos Aires): `{desde, hasta, total, ventas, ticket_promedio, serie[30]: {fecha, total, ventas}, mas_vendidos[5]: {codigo, nombre, tipo, cantidad, facturacion}}`. El ranking es por facturación. |
+| `GET /sales/:id/receipt` | Vista previa del comprobante interno (no fiscal) de la venta: `{svg}`. 404 si no existe o está borrada; 400 si el id está mal formado. |
+| `POST /sales/:id/receipt` | Imprime o reimprime el comprobante. Sin cuerpo: se arma solo con lo guardado. `{id, impreso: true}`. 30 por minuto; 404/400 como la vista previa; 502 `PRINTER_ERROR` si falla la impresora. Se audita (`receipt.print`) solo si salió bien. |
 | `GET /sales/export` | Descarga `historial-de-ventas.xlsx` con todas las ventas no borradas (una fila por venta). |
 
 ## Salud

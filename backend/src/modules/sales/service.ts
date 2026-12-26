@@ -5,9 +5,12 @@
 import ExcelJS from 'exceljs'
 import type { Db } from '../../db/db.js'
 import { badRequest, invalidField, notFound, unprocessable } from '../../errors.js'
-import { MAX_WEIGHT_G, MIN_WEIGHT_G } from '../../domain/labelPrice.js'
-import { priceLine, validateSaleInput } from '../../domain/sales.js'
+import { MAX_WEIGHT_G, MIN_WEIGHT_G, toCents } from '../../domain/labelPrice.js'
+import { PAYMENT_LABEL, priceLine, validateSaleInput } from '../../domain/sales.js'
+import type { Printer } from '../../printing/printer.js'
+import { buildReceiptTspl, renderReceiptSvg, type ReceiptData } from '../../printing/receipt.js'
 import { audit } from '../common/audit.js'
+import { sendToPrinter } from '../common/print.js'
 import * as productsRepo from '../products/repo.js'
 import * as repo from './repo.js'
 
@@ -112,6 +115,44 @@ export async function deleteSale(db: Db, actor: string, code: string, restoreSto
   })
 }
 
+/** Datos del comprobante a partir de lo guardado (nunca de lo que mande el cliente). 404 si no existe o está borrada. */
+async function receiptData(db: Db, code: string): Promise<ReceiptData> {
+  const sale = await repo.findActive(db, code)
+  if (!sale) throw notFound(`La venta '${code}' no existe.`)
+  const lines = (await repo.itemsOf(db, [sale.id])).get(String(sale.id)) ?? []
+  return {
+    codigo: sale.code,
+    fecha: new Date(sale.sold_at),
+    items: lines.map((i) => ({
+      nombre: i.product_name, tipo: i.kind, cantidad: i.quantity,
+      unitCents: toCents(i.unit_price), subtotalCents: toCents(i.line_total),
+    })),
+    totalCents: toCents(sale.total),
+    formaPago: sale.payment_method,
+    pagoCents: sale.amount_paid === null ? null : toCents(sale.amount_paid),
+    vueltoCents: sale.change_given === null ? null : toCents(sale.change_given),
+  }
+}
+
+/** Vista previa del comprobante de una venta. */
+export async function previewReceipt(db: Db, code: string) {
+  return { svg: renderReceiptSvg(await receiptData(db, code)) }
+}
+
+/** Imprime (o reimprime) el comprobante de una venta. Solo se audita si el envío salió bien. */
+export async function printReceipt(db: Db, printer: Printer, actor: string, code: string, log: { error: (o: object, m: string) => void }) {
+  const data = await receiptData(db, code)
+  await sendToPrinter(printer, buildReceiptTspl(data), log, 'falló la impresión del comprobante',
+    'No se pudo imprimir la factura. Revisá que la impresora esté encendida y conectada.')
+  // El papel ya salió: un fallo al auditar no puede responder error (llevaría a imprimir otra copia).
+  try {
+    await audit(db, actor, 'receipt.print', { venta: data.codigo })
+  } catch (e) {
+    log.error({ err: e, venta: data.codigo }, 'comprobante impreso, pero falló el registro en la auditoría')
+  }
+  return { id: data.codigo, impreso: true as const }
+}
+
 /** Suma `days` a una fecha `YYYY-MM-DD` (aritmética en UTC: no hay horario de verano que mueva el día). */
 function addDays(date: string, days: number): string {
   const d = new Date(`${date}T00:00:00Z`)
@@ -141,7 +182,6 @@ export async function salesStats(db: Db) {
 }
 
 const dateFormat = new Intl.DateTimeFormat('es-AR', { dateStyle: 'short', timeStyle: 'short', timeZone: repo.TIME_ZONE })
-const PAYMENT_LABEL = { efectivo: 'Efectivo', transferencia: 'Transferencia', debito: 'Débito' } as const
 
 /** Evita que Excel interprete un texto como fórmula (`= + - @`). */
 const safeText = (s: string) => (/^[=+\-@]/.test(s) ? `'${s}` : s)

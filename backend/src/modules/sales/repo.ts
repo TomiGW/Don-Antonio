@@ -106,6 +106,11 @@ export async function allSales(q: Queryable): Promise<SaleRow[]> {
   return (await q.query<SaleRow>(`SELECT ${SALE_COLUMNS} FROM sales WHERE deleted_at IS NULL ORDER BY sold_at, id`)).rows
 }
 
+/** Busca una venta no borrada, sin bloquearla. */
+export async function findActive(q: Queryable, code: string): Promise<SaleRow | undefined> {
+  return (await q.query<SaleRow>(`SELECT ${SALE_COLUMNS} FROM sales WHERE code = $1 AND deleted_at IS NULL`, [code])).rows[0]
+}
+
 /** Busca una venta no borrada y la bloquea hasta el fin de la transacción. */
 export async function findActiveForUpdate(q: Queryable, code: string): Promise<SaleRow | undefined> {
   return (await q.query<SaleRow>(`SELECT ${SALE_COLUMNS} FROM sales WHERE code = $1 AND deleted_at IS NULL FOR UPDATE`, [code])).rows[0]

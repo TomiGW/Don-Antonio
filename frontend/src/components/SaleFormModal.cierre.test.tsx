@@ -15,10 +15,12 @@ vi.mock('../api/sales', async (orig) => ({
   createSale: vi.fn(),
   listSales: vi.fn(),
   notifySalesChanged: vi.fn(),
+  previewReceipt: vi.fn(() => new Promise(() => {})),
 }))
 
 import { suggestProducts } from '../api/products'
 import { createSale, listSales } from '../api/sales'
+import { ventaDemo } from '../test/ventas'
 import Ventas from '../pages/Ventas'
 import SaleFormModal from './SaleFormModal'
 
@@ -29,7 +31,7 @@ beforeEach(() => {
   vi.mocked(suggestProducts).mockReset().mockResolvedValue({ items: [producto({ precio: 1500 })] })
   vi.mocked(listSales).mockReset().mockResolvedValue({ items: [], total: 0 })
   vi.mocked(createSale).mockReset().mockImplementation(() => new Promise((ok, mal) => {
-    resolver = () => act(async () => ok(undefined as never))
+    resolver = () => act(async () => ok(ventaDemo()))
     rechazar = () => act(async () => mal(new ApiError(409, 'SIN_STOCK', 'No hay stock suficiente.')))
   }))
 })
@@ -115,6 +117,7 @@ describe('Nueva venta: mientras guarda no se puede cerrar', () => {
     await user.keyboard('{Escape}')
     expect(screen.getByRole('dialog')).toBeInTheDocument()
     await resolver()
+    await user.click(boton('Ahora no')) // tras el alta se ofrece la factura
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     expect(nueva).toHaveFocus()
   })

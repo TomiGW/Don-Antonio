@@ -48,7 +48,12 @@ Un artículo del catálogo. Es lo que se lista, edita, elimina y etiqueta.
 | `precio` | `price_unit` | dinero, nulo | Precio **por unidad** en un unitario, o **por kilo** en un pesable de una categoría sin tramos. No se usa en un pesable de Fiambres. |
 | `precio_100g` | `price_100g` | dinero, nulo | Precio cada 100 g. **Solo pesables de una categoría con tramos (Fiambres).** Se aplica a pedidos de menos de 250 g. |
 | `precio_250g` | `price_250g` | dinero, nulo | Precio cada 100 g con descuento. Ídem. Se aplica a pedidos de 250 g o más. |
-| `precio_costo` | `cost_price` | dinero | Costo por unidad. Opcional (NULL = sin costo), ≥ 0 si se informa. Al cargar: vacío = no se informa (producto nuevo → NULL; existente → conserva el costo actual); un guion `-` = dejar sin costo (en un existente lo borra). **Riesgo:** al ser NULL, todo cálculo con él (margen, totales, reportes) debe tratar el null explícitamente o dará NaN/0 (ver ESQUEMA_PROYECTO.md §13, "Riesgos y pendientes: costo opcional"). |
+| `precio_costo` | `cost_price` | dinero | Costo por unidad en un unitario; **costo de la pieza completa** en un pesable (no por kilo). Opcional (NULL = sin costo), ≥ 0 si se informa. Al cargar: vacío = no se informa (producto nuevo → NULL; existente → conserva el costo actual); un guion `-` = dejar sin costo (en un existente lo borra). **Riesgo:** al ser NULL, todo cálculo con él (margen, totales, reportes) debe tratar el null explícitamente o dará NaN/0 (ver ESQUEMA_PROYECTO.md §13, "Riesgos y pendientes: costo opcional"). |
+| `peso_pieza_kg` | `piece_weight_kg` | decimal(9,3), nulo | Peso de la pieza en kg, > 0. Solo pesables. Con el costo de la pieza da el costo por kilo. |
+| `merma_pct` | `waste_pct` | decimal(5,2), nulo | % de peso que se pierde, 0 a 99,99 (NULL = 0). Solo pesables. |
+| `margen_kg_pct` | `margin_kg_pct` | decimal(6,2), nulo | % de recargo del precio por kilo (en Fiambres es solo de referencia). Solo pesables. |
+| `margen_menor_250_pct` | `margin_lt250_pct` | decimal(6,2), nulo | % del precio cada 100 g para menos de 250 g. Solo pesables con tramos. |
+| `margen_desde_250_pct` | `margin_gte250_pct` | decimal(6,2), nulo | % del precio cada 100 g desde 250 g. Solo pesables con tramos. |
 | `stock` | `stock` | entero | Unidades disponibles. Siempre igual a la suma de los `delta` de sus ingresos. Lo cambian los ingresos (carga manual/masiva), el ajuste manual y, en los unitarios, las ventas (ver los movimientos). |
 | `es_oferta` | `is_offer` | booleano | Las ofertas pueden repetir nombre+marca de otro producto. |
 | `ultimo_ingreso` | `last_entry_at` | fecha y hora, nulo | Último ingreso con cantidad > 0. Solo aparece en el listado. |
@@ -72,7 +77,7 @@ Un artículo del catálogo. Es lo que se lista, edita, elimina y etiqueta.
 | `product_id` | → `products.id` | Producto afectado. |
 | `distributor_id` | → `distributors.id`, nulo | Quién lo vendió (nulo en ajustes). |
 | `delta` | entero | Unidades que se suman (positivas) o restan (negativas: ventas y ajustes a la baja). Restricción: `manual` e `import` no pueden ser negativos. |
-| `unit_cost` | dinero ≥ 0, nulo | Costo unitario de ese movimiento (copia el costo del producto; NULL si el producto no tiene costo). |
+| `unit_cost` | dinero ≥ 0, nulo | Costo por unidad o por pieza de ese movimiento (copia el costo del producto; NULL si el producto no tiene costo). |
 | `entered_at` | fecha y hora | Cuándo ingresó. |
 | `source` | `manual` \| `import` \| `adjustment` \| `sale` \| `sale_reversal` \| `whole_unit` | Origen: carga manual, carga masiva, ajuste manual, venta o borrado de venta (`whole_unit`: solo histórico). |
 | `import_batch_id` | uuid, nulo | Lote de carga masiva que lo generó. |
@@ -132,7 +137,7 @@ Una fila por acción del administrador, escrita en la misma transacción que el 
 | `action` | Qué pasó (lista abajo). |
 | `detail` | JSON con datos de la acción (código, cantidades, huella del archivo...). Nunca guarda contraseñas ni tokens. |
 
-Acciones: `product.create`, `product.stock_add`, `product.edit`, `product.stock_adjust`, `product.whole_unit_sold` (histórico), `product.delete`, `sale.create`, `sale.delete`, `import.dry_run`, `import.commit`, `import.cancel`, `label.print`.
+Acciones: `product.create`, `product.stock_add`, `product.edit`, `product.stock_adjust`, `product.whole_unit_sold` (histórico), `product.delete`, `sale.create`, `sale.delete`, `import.dry_run`, `import.commit`, `import.cancel`, `label.print`, `receipt.print`.
 
 ## Control de migraciones (`schema_migrations`)
 
@@ -144,7 +149,7 @@ Acciones: `product.create`, `product.stock_add`, `product.edit`, `product.stock_
 
 ### Datos de entrada de un producto (`ProductInput`)
 Lo que produce la validación (`domain/validation.ts`) a partir de un formulario o una fila de Excel. Es el mismo objeto en los tres flujos (carga manual, edición, carga masiva).
-`codigo` (nulo = producto nuevo) · `nombre` · `marca` · `descripcion` · `categoria` / `categoria_id` · `tipo` · `precio` · `precio_100g` · `precio_250g` · `precio_costo` · `cantidad` (unidades que **ingresan**, no el stock total) · `distribuidor` · `es_oferta`.
+`codigo` (nulo = producto nuevo) · `nombre` · `marca` · `descripcion` · `categoria` / `categoria_id` · `tipo` · `precio` · `precio_100g` · `precio_250g` · `precio_costo` · `peso_pieza_kg` · `merma_pct` · `margen_kg_pct` · `margen_menor_250_pct` · `margen_desde_250_pct` · `cantidad` (unidades que **ingresan**, no el stock total) · `distribuidor` · `es_oferta`.
 
 ### Etiqueta
 Se arma al vuelo, no se guarda: producto + peso (si es pesable) + precio calculado (en centavos) + fecha/hora de impresión. Ver [`etiquetas.md`](etiquetas.md).
