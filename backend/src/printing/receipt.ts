@@ -1,6 +1,6 @@
 /**
- * Comprobante interno de venta (no es una factura fiscal) para la SCH-370B con rollo continuo de 80 mm
- * (72 mm imprimibles = 576 puntos a 203 dpi). El largo depende de la venta.
+ * Comprobante interno de venta (no es una factura fiscal) para la SCH-370B con rollo continuo de 57 mm
+ * (456 puntos a 203 dpi). El largo depende de la venta.
  */
 import { PAYMENT_LABEL, type PaymentMethod } from '../domain/sales.js'
 import { FONT_DOTS, formatDateTime, formatMoney, formatWeight, sanitize, svgPage, svgText, textCommand, wrapName } from './tspl.js'
@@ -24,14 +24,13 @@ export interface ReceiptData {
   vueltoCents: number | null
 }
 
-const PAPER_W = 576
+const PAPER_W = 456
 const LEFT = 16
-const RIGHT = 544
+const RIGHT = 432
 const DETAIL_X = 32
-const NAME_COLS = 33 // fuente "3" (16 pt de ancho) sobre 528 pt
+const NAME_COLS = 26 // fuente "3" (16 pt de ancho) sobre 416 pt
 const START_Y = 16
-const BOTTOM_MARGIN = 24
-const MAX_BIG_TOTAL_CHARS = 12
+const BOTTOM_MARGIN = 120 // ~15 mm: que el corte no muerda la impresión siguiente
 
 type Font = keyof typeof FONT_DOTS
 export type ReceiptElement =
@@ -55,6 +54,7 @@ export function layoutReceipt(d: ReceiptData): { elements: ReceiptElement[]; hei
   }
   const row = (label: string, value: string) => {
     put(LEFT, y, '3', label)
+    if (LEFT + width('3', label) + FONT_DOTS['3'].w > RIGHT - width('3', value)) y += 30 // no entran en la misma línea
     right(y, '3', value)
     y += 30
   }
@@ -80,11 +80,11 @@ export function layoutReceipt(d: ReceiptData): { elements: ReceiptElement[]; hei
 
   separator()
   const total = formatMoney(d.totalCents)
-  const big = total.length <= MAX_BIG_TOTAL_CHARS
-  const totalFont = big ? '5' : '4'
-  put(LEFT, big ? y + 12 : y, '4', 'TOTAL')
-  // Si el importe se encima con la palabra, baja a la línea siguiente.
-  if (RIGHT - width(totalFont, total) < LEFT + width('4', 'TOTAL') + FONT_DOTS['4'].w) y += 40
+  // Importe al lado de "TOTAL" en fuente 5; si no entra, en fuente 4; si tampoco, en la línea siguiente.
+  const beside = (font: Font) => LEFT + width('4', 'TOTAL') + FONT_DOTS['4'].w <= RIGHT - width(font, total)
+  const totalFont: Font = beside('5') ? '5' : width('4', total) <= RIGHT - LEFT ? '4' : '3'
+  put(LEFT, totalFont === '5' ? y + 12 : y, '4', 'TOTAL')
+  if (!beside(totalFont)) y += 40
   right(y, totalFont, total)
   y += 64
 
@@ -101,7 +101,7 @@ export function layoutReceipt(d: ReceiptData): { elements: ReceiptElement[]; hei
 export function buildReceiptTspl(d: ReceiptData): Buffer {
   const { elements, height } = layoutReceipt(d)
   const cmds: string[] = [
-    `SIZE 72 mm,${Math.ceil(height / 8)} mm`,
+    `SIZE 57 mm,${Math.ceil(height / 8)} mm`,
     'GAP 0 mm,0 mm',
     'SPEED 5',
     'DENSITY 7',

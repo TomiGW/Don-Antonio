@@ -50,8 +50,8 @@ un SVG de 54 × 43 mm armado al vuelo con **el mismo layout** que la impresión 
 - El texto del SVG se escapa como XML (un nombre con `<script>` no inyecta nada).
 
 ## Comprobante de venta
-La misma impresora imprime el comprobante interno de cada venta (**no es una factura fiscal**), con **otro rollo**: térmico continuo de 80 mm (72 mm imprimibles). Antes de imprimir hay que cambiar el rollo; el sistema lo avisa en ambos pop ups.
+La misma impresora imprime el comprobante interno de cada venta (**no es una factura fiscal**), con **otro rollo**: térmico continuo de 57 mm. Antes de imprimir hay que cambiar el rollo; el sistema lo avisa en ambos pop ups.
 
-- Layout único para TSPL y vista previa en `backend/src/printing/receipt.ts` (`layoutReceipt`); área útil `x` de 16 a 544 puntos.
-- El alto se calcula según la venta: `SIZE 72 mm,<alto> mm` · `GAP 0 mm,0 mm` · `SPEED 5` · `DENSITY 7` · `DIRECTION 1,0` · `REFERENCE 0,0` · `SET TEAR ON` · `CODEPAGE 1252`.
+- Layout único para TSPL y vista previa en `backend/src/printing/receipt.ts` (`layoutReceipt`); área útil `x` de 16 a 432 puntos; margen final de 120 puntos (~15 mm) antes del corte.
+- El alto se calcula según la venta: `SIZE 57 mm,<alto> mm` · `GAP 0 mm,0 mm` · `SPEED 5` · `DENSITY 7` · `DIRECTION 1,0` · `REFERENCE 0,0` · `SET TEAR ON` · `CODEPAGE 1252`.
 - Endpoints: [`api.md`](api.md#ventas-sales).
