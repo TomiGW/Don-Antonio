@@ -21,10 +21,10 @@ Debe venir `codigo` o `nombre` (por nombre exacto sin tildes/mayúsculas; si hay
 ### Cálculo (pesables)
 Pesable que **no** es de Fiambres: `precio` es el precio por kilo ⇒ valor = `precio × peso / 1000` y precio por kg = `precio`.
 
-Pesable de Fiambres (por tramos):
+Pesable de Fiambres (por tramos; los dos precios son por cada 100 g):
 - peso < 250 g → `precio_100g / 100 × peso`
-- peso ≥ 250 g → `precio_250g / 250 × peso`
-- precio por kg = `precio_100g × 10` o `precio_250g × 4` según el tramo aplicado.
+- peso ≥ 250 g → `precio_250g / 100 × peso` (precio con descuento)
+- precio por kg = `precio_100g × 10` o `precio_250g × 10` según el tramo aplicado.
 Todo en centavos enteros, redondeado al centavo.
 
 ### Contenido de la etiqueta (54 × 43 mm)

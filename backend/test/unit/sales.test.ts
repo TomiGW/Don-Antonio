@@ -35,8 +35,16 @@ describe('priceLine', () => {
     expect(priceLine(p, 3)).toEqual({ unitCents: 150000, lineCents: 450000 })
   })
   it('pesable: precio de la línea según el tramo', () => {
-    const p = { kind: 'pesable' as const, price_unit: null, price_100g: '800.00', price_250g: '1900.00' }
+    const p = { kind: 'pesable' as const, price_unit: null, price_100g: '800.00', price_250g: '760.00' }
     expect(priceLine(p, 150)).toEqual({ unitCents: 120000, lineCents: 120000 })
+    expect(priceLine(p, 249)).toEqual({ unitCents: 199200, lineCents: 199200 })
+    expect(priceLine(p, 250)).toEqual({ unitCents: 190000, lineCents: 190000 })
+    expect(priceLine(p, 350)).toEqual({ unitCents: 266000, lineCents: 266000 })
     expect(priceLine(p, 500)).toEqual({ unitCents: 380000, lineCents: 380000 })
+  })
+  it('pesable: la línea se redondea al centavo', () => {
+    const p = { kind: 'pesable' as const, price_unit: null, price_100g: '800.55', price_250g: '760.33' }
+    expect(priceLine(p, 249).lineCents).toBe(199337)
+    expect(priceLine(p, 250).lineCents).toBe(190083)
   })
 })

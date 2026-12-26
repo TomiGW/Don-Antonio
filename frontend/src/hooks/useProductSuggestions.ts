@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { suggestProducts, type Producto } from '../api/products'
 
+const EMPTY: Producto[] = []
+
 /**
  * Autocompletado de productos por nombre (o código), con espera de 250 ms entre teclas.
  * Si llegan respuestas fuera de orden, se descartan las viejas.
@@ -28,5 +30,5 @@ export function useProductSuggestions(text: string, enabled: boolean, minLength 
   }, [query, active])
 
   const clear = useCallback(() => setFound([]), [])
-  return { suggestions: active ? found : [], clear }
+  return { suggestions: active ? found : EMPTY, clear }
 }

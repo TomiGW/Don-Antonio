@@ -18,11 +18,11 @@ Muestra el catálogo en tarjetas con nombre, marca, código, descripción, preci
 Cada producto tiene una **categoría** (*Fiambres, Lacteos, Pastas, Conservar, Bebidas, Veganos*; se pueden agregar más) y un **tipo** (*unitario* o *pesable*). El tipo se elige aparte y se combina con cualquier categoría (Panificados pesables o unitarios, Fiambres pesables o unitarios…). El precio depende de ambos:
 - **Unitario (cualquier categoría):** un solo precio, **por unidad**.
 - **Pesable que no es de Fiambres:** un solo precio, **por kilo**. Al vender o etiquetar se indica el peso y el total es proporcional.
-- **Pesable de Fiambres:** dos precios, uno **por 100 g** (para pedidos de menos de 250 g) y otro **por 250 g** (para 250 g o más), como siempre.
+- **Pesable de Fiambres:** dos precios, **ambos por cada 100 g**: el común (para pedidos de menos de 250 g) y el de descuento (para 250 g o más). En los dos casos el total es `peso × precio / 100`.
 - Las **ofertas** se marcan con una etiqueta y pueden repetir nombre y marca de otro producto.
 
 ### 3. Añadir un producto o sumar stock (botón **+** → *Añadir un nuevo producto*)
-Se completa un formulario (nombre, marca, distribuidor, categoría, tipo, descripción opcional, precios, costo y cantidad ingresada). Según el tipo y la categoría el formulario muestra el precio que corresponde (por 100 g y 250 g en un fiambre pesable; por kilo en otro pesable; por unidad en un unitario). Si falta una categoría se puede crear ahí mismo con **+ Nueva categoría**.
+Se completa un formulario (nombre, marca, distribuidor, categoría, tipo, descripción opcional, precios, costo y cantidad ingresada). Según el tipo y la categoría el formulario muestra el precio que corresponde (en un fiambre pesable, dos precios por cada 100 g: el común y el de descuento llevando 250 g o más; por kilo en otro pesable; por unidad en un unitario). Si falta una categoría se puede crear ahí mismo con **+ Nueva categoría**.
 - Al escribir el nombre aparecen **sugerencias**: si se elige un producto que ya existe, la carga **actualiza sus datos y le suma la cantidad al stock**.
 - Si no se elige ninguno, se **crea un producto nuevo** y el sistema le asigna un código automático (`P-000123`).
 - No se pueden repetir nombre + marca (salvo ofertas). Cada campo mal cargado se marca con su mensaje.
@@ -48,8 +48,7 @@ Se elige el producto (por código o nombre). Si es **pesable** se escribe el pes
 
 ### 8. Registrar ventas (pantalla *Ventas*)
 - **Nueva venta:** se arma el carrito (producto por nombre o código), se elige la forma de pago (efectivo, transferencia o débito) y, en efectivo, con cuánto paga el cliente (se calcula el vuelto). Los productos **por unidad** descuentan stock (no deja vender más de lo disponible); los **fiambres** se cargan por peso en gramos, con el mismo precio que las etiquetas, y **no** descuentan stock.
-- **Historial:** una fila por venta con id (`V-000123`), fecha, productos y cantidades, precio de cada uno, precio final, forma de pago, pago y devolución. Las ventas **no se editan**. Eliminar una venta pide reconfirmación y devuelve al stock las unidades de los productos por unidad.
-- **Reducir stock (Fiambres):** en la tarjeta de cada fiambre, el botón baja 1 pieza entera del stock y queda registrado.
+- **Historial:** una fila por venta con id (`V-000123`), fecha, productos y cantidades, precio de cada uno, precio final, forma de pago, pago y devolución. Las ventas **no se editan**. Eliminar una venta pide reconfirmación y, si tiene productos por unidad, permite elegir si esas unidades vuelven al stock.
 
 ### 9. Panel principal
 Ventas de los **últimos 30 días** (total, cantidad, ticket promedio, gráfico por día), **productos más vendidos** (por facturación) y botón para **exportar todo el historial de ventas a Excel**.
@@ -96,6 +95,23 @@ Empezá por [`docs/README.md`](docs/README.md), que tiene el índice completo. L
 | [`docs/frontend.md`](docs/frontend.md) | Explicación archivo por archivo del frontend. |
 | [`docs/carga-productos.md`](docs/carga-productos.md) · [`docs/etiquetas.md`](docs/etiquetas.md) | Requisitos y reglas de carga de productos y de etiquetas. |
 | [`despliegue/GUIA-INSTALACION.md`](despliegue/GUIA-INSTALACION.md) | Instalación en la PC del cliente. |
+
+## Levantar el proyecto en desarrollo
+
+Desde la raíz del proyecto:
+
+```powershell
+npm run dev
+```
+
+Hace, en orden: verifica que Docker esté activo y que exista `backend/.env` (con `DATABASE_URL`), levanta la base de datos, instala dependencias si falta `node_modules`, aplica las migraciones y arranca la API (`[api]`, http://localhost:3000) y la web (`[web]`, **http://localhost:5173**) en paralelo. No abre el navegador. `Ctrl+C` apaga API y web; la base de datos sigue corriendo.
+
+Si algo falla, avisa en español y sale con error:
+- **Docker apagado:** abrí Docker Desktop, esperá a que inicie y reintentá.
+- **Puerto 3000 o 5173 ocupado:** cerrá lo que lo usa (por ejemplo otro `npm run dev`) y reintentá.
+- **Falta `backend/.env` o `DATABASE_URL`:** copiá `backend/.env.example` a `backend/.env` y completalo (ver [Desarrollo](#desarrollo)). El script nunca lo crea ni lo modifica.
+
+Otros comandos de la raíz: `npm run db:up` / `npm run db:down` (levantar/apagar la base de datos), `npm test` (pruebas del backend) y `npm run build` (compila la web).
 
 ## Desarrollo
 

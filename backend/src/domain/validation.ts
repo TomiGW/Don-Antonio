@@ -32,9 +32,13 @@ export interface ProductInput {
   precio: string | null
   /** Precio cada 100 g (solo pesables de una categoría por tramos, hoy Fiambres). */
   precio_100g: string | null
-  /** Precio cada 250 g (ídem). */
+  /** Precio cada 100 g llevando 250 g o más (ídem). */
   precio_250g: string | null
-  precio_costo: string
+  /**
+   * Costo (opcional): `undefined` = no informado (producto nuevo -> NULL; existente -> conserva el costo actual),
+   * `null` = el usuario cargó "-" (queda sin costo; en un existente lo borra), string = valor con 2 decimales.
+   */
+  precio_costo?: string | null
   /** Unidades que ingresan (se suman al stock). */
   cantidad: number
   distribuidor: string | null
@@ -55,8 +59,6 @@ const MAX_DISTRIBUTOR_LENGTH = 80
 export const PRODUCT_CODE_PATTERN = '^[A-Za-z0-9._-]{1,32}$'
 export const PRODUCT_CODE_RE = new RegExp(PRODUCT_CODE_PATTERN)
 const CONTROL_CHARS_RE = /[\u0000-\u001f\u007f]/
-/** Un texto que empieza así sería interpretado como fórmula al abrirlo en Excel (inyección de fórmulas). */
-const FORMULA_START_RE = /^[=+\-@]/
 
 const isBlank = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && v.trim() === '')
 
@@ -67,12 +69,16 @@ class FieldErrorCollector {
   invalid(field: string) { this.errors.push({ field, code: 'INVALID', message: invalidMsg(field) }) }
 }
 
-/** Texto libre no vacío, sin caracteres de control ni inicio de fórmula. `null` si es inválido. */
+/**
+ * Texto libre no vacío y sin caracteres de control. `null` si es inválido.
+ * Un texto que empiece con `= + - @` es válido: se guarda como dato (consultas siempre parametrizadas)
+ * y los exports de ventas lo protegen con apóstrofe; el de productos lo escribe como cadena, nunca como fórmula.
+ */
 function parseText(value: unknown, maxLength: number): string | null {
   if (typeof value === 'number' && Number.isFinite(value)) value = String(value)
   if (typeof value !== 'string') return null
   const text = value.trim()
-  if (text.length === 0 || text.length > maxLength || CONTROL_CHARS_RE.test(text) || FORMULA_START_RE.test(text)) return null
+  if (text.length === 0 || text.length > maxLength || CONTROL_CHARS_RE.test(text)) return null
   return text
 }
 
@@ -184,7 +190,15 @@ export function validateProductInput(
     precio100g = priceField('precio_100g', 'required')
     precio250g = priceField('precio_250g', 'required')
   }
-  const precioCosto = priceField('precio_costo', 'required')
+  // Costo opcional: vacío = undefined (no informado), "-" = null (sin costo), número válido = string.
+  let precioCosto: string | null | undefined
+  if (!isBlank(raw.precio_costo)) {
+    if (typeof raw.precio_costo === 'string' && raw.precio_costo.trim() === '-') precioCosto = null
+    else {
+      const cost = parseMoney(raw.precio_costo)
+      if (cost === null) collector.invalid('precio_costo'); else precioCosto = cost
+    }
+  }
 
   let cantidad = 0
   if (isBlank(raw.cantidad)) collector.missing('cantidad')
@@ -207,7 +221,7 @@ export function validateProductInput(
     ok: true,
     value: {
       codigo, nombre, marca, descripcion, categoria: category!.nombre, categoria_id: category!.id, tipo: tipo!, precio, precio_100g: precio100g, precio_250g: precio250g,
-      precio_costo: precioCosto!, cantidad, distribuidor, es_oferta: esOferta!,
+      precio_costo: precioCosto, cantidad, distribuidor, es_oferta: esOferta!,
     },
   }
 }

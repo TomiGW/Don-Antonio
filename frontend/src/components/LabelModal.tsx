@@ -134,7 +134,7 @@ export default function LabelModal({ onClose }: { onClose: () => void }) {
           {fieldErrors.codigo && <span className="error">{fieldErrors.codigo}</span>}
         </label>
 
-        <div className="campo-wrap">
+        <div className="campo-wrap sin-recorte">
           <label className={fieldErrors.nombre ? 'campo con-error' : 'campo'}>
             Nombre del producto
             <input
@@ -186,14 +186,16 @@ export default function LabelModal({ onClose }: { onClose: () => void }) {
           </div>
         )}
 
-        {generalError && <div className="error" role="alert">{generalError}</div>}
-        {success && <div className="exito" role="status">{success}</div>}
+        <div className="modal-pie">
+          {generalError && <div className="error" role="alert">{generalError}</div>}
+          {success && <div className="exito" role="status">{success}</div>}
 
-        <div className="acciones">
-          <button type="button" className="btn secundario" onClick={onClose}>Cerrar</button>
-          <button type="submit" className="btn" disabled={submitting || (isWeighed && !weightIsValid)}>
-            {submitting ? 'Imprimiendo…' : 'Imprimir etiqueta'}
-          </button>
+          <div className="acciones">
+            <button type="button" className="btn secundario" onClick={onClose}>Cerrar</button>
+            <button type="submit" className="btn" disabled={submitting || (isWeighed && !weightIsValid)}>
+              {submitting ? 'Imprimiendo…' : 'Imprimir etiqueta'}
+            </button>
+          </div>
         </div>
       </form>
     </Modal>

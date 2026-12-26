@@ -28,7 +28,7 @@ Agrupa los productos. Se cargan 6 al crear la base (migración `002_categories.s
 | `id` | `id` | entero | Identificador. |
 | `nombre` | `name` | texto | Máx. 40, mismas reglas de texto que `nombre` de producto. |
 | — | `name_key` | texto, único | Nombre normalizado (sin tildes/mayúsculas): "Lácteos" y "lacteos" son la misma categoría (409 `DUPLICATE_CATEGORY`). |
-| `tramos` | `tiered_pricing` | booleano | `true` = los productos **pesables** de la categoría se cobran por tramos (precio por 100 g y por 250 g). Solo Fiambres. Las categorías nuevas son siempre `false` (sus pesables se cobran por kilo). Antes de la migración `004_weight_pricing.sql` la columna se llamaba `is_weighable`. |
+| `tramos` | `tiered_pricing` | booleano | `true` = los productos **pesables** de la categoría se cobran por tramos (precio por 100 g, con un precio menor desde 250 g). Solo Fiambres. Las categorías nuevas son siempre `false` (sus pesables se cobran por kilo). Antes de la migración `004_weight_pricing.sql` la columna se llamaba `is_weighable`. |
 
 **Qué tiene que ver con el producto:** el `tipo` (`products.kind`) **se elige al cargar y es independiente de la categoría**. La categoría solo decide cómo se cobra un pesable: por tramos (`tramos = true`) o por kilo.
 
@@ -39,7 +39,7 @@ Un artículo del catálogo. Es lo que se lista, edita, elimina y etiqueta.
 | Campo API | Columna | Tipo | Descripción y reglas |
 |---|---|---|---|
 | `codigo` | `code` | texto, único | Identificador visible. Autogenerado `P-000123` (secuencia `product_code_seq`) o propio desde Excel. Letras, números, `.`, `-`, `_`; máx. 32; se guarda en **MAYÚSCULAS**. |
-| `nombre` | `name` | texto | Obligatorio, máx. 120. Sin caracteres de control ni que empiece con `= + - @` (evita fórmulas en Excel). |
+| `nombre` | `name` | texto | Obligatorio, máx. 120. Sin caracteres de control. Puede empezar con `= + - @` (es texto, nunca se evalúa). |
 | `marca` | `brand` | texto | Obligatorio, máx. 80. Mismas reglas de texto. |
 | — | `name_key`, `brand_key` | texto | `nombre`/`marca` **normalizados** (minúsculas, sin tildes, la ñ se conserva, espacios colapsados). Sirven para buscar y para la regla de unicidad. Los mantiene el backend. |
 | `descripcion` | `description` | texto, nulo | Opcional, máx. 500. Mismas reglas de texto que `nombre`. |
@@ -47,9 +47,9 @@ Un artículo del catálogo. Es lo que se lista, edita, elimina y etiqueta.
 | `tipo` | `kind` | `pesable` \| `unitario` | Obligatorio al cargar. Se puede combinar con cualquier categoría. Define qué precios aplican (ver abajo). |
 | `precio` | `price_unit` | dinero, nulo | Precio **por unidad** en un unitario, o **por kilo** en un pesable de una categoría sin tramos. No se usa en un pesable de Fiambres. |
 | `precio_100g` | `price_100g` | dinero, nulo | Precio cada 100 g. **Solo pesables de una categoría con tramos (Fiambres).** Se aplica a pedidos de menos de 250 g. |
-| `precio_250g` | `price_250g` | dinero, nulo | Precio cada 250 g. Ídem. Se aplica a pedidos de 250 g o más. |
-| `precio_costo` | `cost_price` | dinero | Costo por unidad. Obligatorio, ≥ 0. |
-| `stock` | `stock` | entero | Unidades disponibles. Siempre igual a la suma de los `delta` de sus ingresos. Solo lo cambian: ingresos (carga manual/masiva) y el ajuste manual de pesables. |
+| `precio_250g` | `price_250g` | dinero, nulo | Precio cada 100 g con descuento. Ídem. Se aplica a pedidos de 250 g o más. |
+| `precio_costo` | `cost_price` | dinero | Costo por unidad. Opcional (NULL = sin costo), ≥ 0 si se informa. Al cargar: vacío = no se informa (producto nuevo → NULL; existente → conserva el costo actual); un guion `-` = dejar sin costo (en un existente lo borra). **Riesgo:** al ser NULL, todo cálculo con él (margen, totales, reportes) debe tratar el null explícitamente o dará NaN/0 (ver ESQUEMA_PROYECTO.md §13, "Riesgos y pendientes: costo opcional"). |
+| `stock` | `stock` | entero | Unidades disponibles. Siempre igual a la suma de los `delta` de sus ingresos. Lo cambian los ingresos (carga manual/masiva), el ajuste manual y, en los unitarios, las ventas (ver los movimientos). |
 | `es_oferta` | `is_offer` | booleano | Las ofertas pueden repetir nombre+marca de otro producto. |
 | `ultimo_ingreso` | `last_entry_at` | fecha y hora, nulo | Último ingreso con cantidad > 0. Solo aparece en el listado. |
 | — | `deleted_at` | fecha y hora, nulo | Borrado lógico: si tiene valor, el producto está eliminado y no se ve ni se lista. |
@@ -71,19 +71,19 @@ Un artículo del catálogo. Es lo que se lista, edita, elimina y etiqueta.
 | `id` | bigserial | Identificador. |
 | `product_id` | → `products.id` | Producto afectado. |
 | `distributor_id` | → `distributors.id`, nulo | Quién lo vendió (nulo en ajustes). |
-| `delta` | entero | Unidades que se suman (positivas) o, en ajustes manuales, la diferencia (puede ser negativa). Restricción: solo `adjustment` puede ser negativo. |
-| `unit_cost` | dinero ≥ 0 | Costo unitario de ese ingreso. |
+| `delta` | entero | Unidades que se suman (positivas) o restan (negativas: ventas y ajustes a la baja). Restricción: `manual` e `import` no pueden ser negativos. |
+| `unit_cost` | dinero ≥ 0, nulo | Costo unitario de ese movimiento (copia el costo del producto; NULL si el producto no tiene costo). |
 | `entered_at` | fecha y hora | Cuándo ingresó. |
-| `source` | `manual` \| `import` \| `adjustment` | Origen: carga manual, carga masiva, o ajuste manual de stock. |
+| `source` | `manual` \| `import` \| `adjustment` \| `sale` \| `sale_reversal` \| `whole_unit` | Origen: carga manual, carga masiva, ajuste manual, venta o borrado de venta (`whole_unit`: solo histórico). |
 | `import_batch_id` | uuid, nulo | Lote de carga masiva que lo generó. |
 
 Un mismo producto puede tener muchos ingresos; se distinguen por distribuidor y fecha/hora (requisito del cliente).
 
-Orígenes (`source`): `manual`, `import` (ingresos, siempre positivos), `adjustment` (ajuste manual de pesables), `sale` (venta de un unitario, negativo), `sale_reversal` (devolución al borrar una venta, positivo) y `whole_unit` (fiambre vendido entero con *Reducir stock*, −1). Solo `manual` e `import` deben ser positivos (restricción `stock_entries_delta_sign`).
+Orígenes (`source`): `manual`, `import` (ingresos, siempre positivos), `adjustment` (ajuste manual de stock), `sale` (venta de un unitario, negativo), `sale_reversal` (devolución al borrar una venta, positivo) y `whole_unit` (histórico: pieza entera dada de baja con la función *Reducir stock*, ya quitada; −1). Solo `manual` e `import` están obligados a no ser negativos (restricción `stock_entries_delta_sign`).
 
 ## Venta (`sales`) y línea de venta (`sale_items`)
 
-Una venta manual, sin facturación (migración `003_sales.sql`). **No se edita**; borrarla es lógico (`deleted_at`) y devuelve al stock las unidades de los unitarios.
+Una venta manual, sin facturación (migración `003_sales.sql`). **No se edita**; borrarla es lógico (`deleted_at`) y, salvo que se elija no hacerlo, devuelve al stock las unidades de los unitarios.
 
 | Campo API | Columna | Descripción y reglas |
 |---|---|---|
@@ -132,7 +132,7 @@ Una fila por acción del administrador, escrita en la misma transacción que el 
 | `action` | Qué pasó (lista abajo). |
 | `detail` | JSON con datos de la acción (código, cantidades, huella del archivo...). Nunca guarda contraseñas ni tokens. |
 
-Acciones: `product.create`, `product.stock_add`, `product.edit`, `product.stock_adjust`, `product.whole_unit_sold`, `product.delete`, `sale.create`, `sale.delete`, `import.dry_run`, `import.commit`, `import.cancel`, `label.print`.
+Acciones: `product.create`, `product.stock_add`, `product.edit`, `product.stock_adjust`, `product.whole_unit_sold` (histórico), `product.delete`, `sale.create`, `sale.delete`, `import.dry_run`, `import.commit`, `import.cancel`, `label.print`.
 
 ## Control de migraciones (`schema_migrations`)
 

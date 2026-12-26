@@ -15,7 +15,8 @@ export interface Producto {
   precio: number | null
   precio_100g: number | null
   precio_250g: number | null
-  precio_costo: number
+  /** null = producto sin costo informado. */
+  precio_costo: number | null
   stock: number
   es_oferta: boolean
   ultimo_ingreso?: string | null
@@ -33,7 +34,8 @@ export interface ProductoInput {
   precio?: string
   precio_100g?: string
   precio_250g?: string
-  precio_costo: string
+  /** Opcional. Vacío = no se informa (conserva el actual); "-" = dejar sin costo. */
+  precio_costo?: string
   cantidad: string
   distribuidor?: string
   es_oferta: boolean
@@ -78,13 +80,9 @@ type ProductoEdit = Partial<Omit<ProductoInput, 'cantidad' | 'distribuidor' | 'd
 export const editProduct = (codigo: string, fields: ProductoEdit) =>
   api<{ codigo: string }>('PATCH', `/products/${encodeURIComponent(codigo)}`, clean(fields))
 
-/** Ajuste manual de stock: solo pesables. */
+/** Ajuste manual de stock: fija el valor absoluto. */
 export const adjustStock = (codigo: string, stock: number) =>
   api<{ codigo: string; stock: number }>('PATCH', `/products/${encodeURIComponent(codigo)}/stock`, { stock })
-
-/** "Reducir stock" de un fiambre: se vendió una pieza entera, baja 1 del stock. */
-export const reduceStock = (codigo: string) =>
-  api<{ codigo: string; stock: number }>('POST', `/products/${encodeURIComponent(codigo)}/reduce-stock`)
 
 /** Borrado lógico de uno o varios productos por código. */
 export const deleteProducts = (codes: string[]) =>
@@ -100,15 +98,22 @@ export const dryRunImport = (file: File) => {
 export const commitImport = (batchId: string) => api<CommitResult>('POST', `/imports/products/${batchId}/commit`)
 export const cancelImport = (batchId: string) => api<void>('DELETE', `/imports/products/${batchId}`)
 
-/** Descarga la plantilla Excel para la carga masiva. */
-export async function downloadTemplate() {
-  const url = URL.createObjectURL(await apiBlob('/imports/products/template'))
+/** Descarga un archivo Excel desde `path` con el nombre dado. */
+async function downloadXlsx(path: string, filename: string) {
+  const url = URL.createObjectURL(await apiBlob(path))
   const link = document.createElement('a')
   link.href = url
-  link.download = 'plantilla-productos.xlsx'
+  link.download = filename
   link.click()
   URL.revokeObjectURL(url)
 }
+
+/** Descarga la plantilla Excel para la carga masiva. */
+export const downloadTemplate = () => downloadXlsx('/imports/products/template', 'plantilla-productos.xlsx')
+
+/** Descarga todos los productos activos en el formato de la plantilla (ordenados por categoría). */
+export const downloadExport = () =>
+  downloadXlsx('/imports/products/export', `productos-${new Date().toLocaleDateString('en-CA')}.xlsx`)
 
 /** Quita los campos vacíos para que el backend los marque como faltantes (y no como inválidos). */
 function clean(input: object) {

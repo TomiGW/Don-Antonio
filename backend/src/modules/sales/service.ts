@@ -87,19 +87,19 @@ export async function listSales(db: Db, opts: { limit: number; offset: number })
 }
 
 /**
- * Borra una venta (borrado lógico, previa reconfirmación en el frontend). Los unitarios vuelven al stock
- * con un movimiento `sale_reversal`; los pesables no se tocan.
+ * Borra una venta (borrado lógico, previa reconfirmación en el frontend). Con `restoreStock` los unitarios vuelven
+ * al stock con un movimiento `sale_reversal`; sin él no se registra movimiento ni cambia el stock. Los pesables no se tocan.
  */
-export async function deleteSale(db: Db, actor: string, code: string) {
+export async function deleteSale(db: Db, actor: string, code: string, restoreStock: boolean) {
   return db.tx(async (q) => {
     const sale = await repo.findActiveForUpdate(q, code)
     if (!sale) throw notFound(`La venta '${code}' no existe.`)
-    const lines = (await repo.itemsOf(q, [sale.id])).get(String(sale.id)) ?? []
+    const lines = restoreStock ? (await repo.itemsOf(q, [sale.id])).get(String(sale.id)) ?? [] : []
     let restored = 0
     for (const line of lines) {
       if (line.kind !== 'unitario') continue
       // Se bloquea el producto (aunque esté eliminado) para sumar el stock sin carreras.
-      const p = await q.query<{ cost_price: string }>('SELECT cost_price FROM products WHERE id = $1 FOR UPDATE', [line.product_id])
+      const p = await q.query<{ cost_price: string | null }>('SELECT cost_price FROM products WHERE id = $1 FOR UPDATE', [line.product_id])
       await productsRepo.insertEntry(q, {
         productId: line.product_id, distributorId: null, delta: line.quantity, unitCost: p.rows[0]!.cost_price, source: 'sale_reversal',
       })
@@ -107,7 +107,7 @@ export async function deleteSale(db: Db, actor: string, code: string) {
       restored += line.quantity
     }
     await repo.markDeleted(q, sale.id)
-    await audit(q, actor, 'sale.delete', { venta: sale.code, unidades_devueltas: restored })
+    await audit(q, actor, 'sale.delete', { venta: sale.code, devolver_stock: restoreStock, unidades_devueltas: restored })
     return { id: sale.code, unidades_devueltas: restored }
   })
 }

@@ -2,7 +2,7 @@
 
 export const MIN_WEIGHT_G = 100
 export const MAX_WEIGHT_G = 50_000
-/** Desde este peso se aplica el precio del tramo de 250 g. */
+/** Desde este peso se aplica el precio con descuento (`price_250g`), que también es por cada 100 g. */
 export const TIER_250_FROM_G = 250
 
 /** Datos de un producto necesarios para calcular su etiqueta (precios como string, tal como los devuelve la base). */
@@ -18,15 +18,16 @@ export interface LabelPrice {
   totalCents: number
   /** Precio por kg en centavos (solo pesables). */
   kgCents: number | null
-  /** Tramo aplicado (solo pesables). */
+  /** Tramo aplicado (solo pesables con tramos): 100 = precio común, 250 = precio con descuento (desde 250 g). */
   tier: 100 | 250 | null
 }
 
 const toCents = (v: string | null): number => Math.round(Number(v) * 100)
 
 /**
- * Precio de una etiqueta. Unitario: su precio. Pesable con tramos (Fiambres): tramo de 100 g (peso < 250 g) o de 250 g
- * (peso ≥ 250 g), proporcional al peso. Pesable sin tramos: su precio por kilo, proporcional al peso. `pesoG` es obligatorio para pesables.
+ * Precio de una etiqueta. Unitario: su precio. Pesable con tramos (Fiambres): los dos precios son por cada 100 g;
+ * se usa `price_100g` si el peso es < 250 g y `price_250g` (con descuento) si es ≥ 250 g. Total = peso × precio / 100.
+ * Pesable sin tramos: su precio por kilo, proporcional al peso. `pesoG` es obligatorio para pesables.
  */
 export function calcLabelPrice(p: PricedProduct, pesoG?: number): LabelPrice {
   if (p.kind === 'unitario') return { totalCents: toCents(p.price_unit), kgCents: null, tier: null }
@@ -39,8 +40,8 @@ export function calcLabelPrice(p: PricedProduct, pesoG?: number): LabelPrice {
   const tier = pesoG >= TIER_250_FROM_G ? 250 : 100
   const tierCents = toCents(tier === 250 ? p.price_250g : p.price_100g)
   return {
-    totalCents: Math.round((pesoG * tierCents) / tier),
-    kgCents: tierCents * (1000 / tier),
+    totalCents: Math.round((pesoG * tierCents) / 100),
+    kgCents: tierCents * 10,
     tier,
   }
 }

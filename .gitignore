@@ -33,3 +33,14 @@ backend.hcl
 # Despliegue local
 logs/
 copias_de_seguridad/
+
+#Claude y graphify
+.claude/*
+!.claude/CLAUDE.md
+graphify-out/
+# Frontend
+frontend/dist/
+frontend/playwright-report/
+frontend/test-results/
+playwright-report/
+test-results/

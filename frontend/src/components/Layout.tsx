@@ -2,6 +2,7 @@ import { NavLink, Outlet, Navigate } from 'react-router-dom'
 import { useAuth } from '../auth/AuthContext'
 import { FEATURES } from '../features'
 import AddMenu from './AddMenu'
+import ThemeToggle from './ThemeToggle'
 
 /** Entradas del menú lateral (solo las pantallas habilitadas en `features.ts`). */
 const links = [
@@ -20,6 +21,7 @@ export default function Layout() {
     <div className="app">
       <aside className="sidebar">
         <div className="brand">
+          <img className="brand-logo" src="/logo.png" alt="" width={128} height={128} />
           <strong>Don Antonio</strong>
           <span>FIAMBRES Y ALMACÉN</span>
         </div>
@@ -39,6 +41,7 @@ export default function Layout() {
           ) : (
             <div className="topbar-spacer" />
           )}
+          <ThemeToggle />
           <button className="btn secundario" onClick={() => void logout()}>Salir</button>
         </div>
         <Outlet />

@@ -62,9 +62,9 @@ export const listSales = (params: { limit?: number; offset?: number }) => {
 
 export const createSale = (input: VentaInput) => api<Venta>('POST', '/sales', input)
 
-/** Borra la venta (lógico) y devuelve al stock las unidades de los productos unitarios. */
-export const deleteSale = (id: string) =>
-  api<{ id: string; unidades_devueltas: number }>('DELETE', `/sales/${encodeURIComponent(id)}`)
+/** Borra la venta (lógico). Las unidades de productos unitarios vuelven al stock salvo que `devolverStock` sea `false`. */
+export const deleteSale = (id: string, devolverStock = true) =>
+  api<{ id: string; unidades_devueltas: number }>('DELETE', `/sales/${encodeURIComponent(id)}${devolverStock ? '' : '?devolver_stock=false'}`)
 
 export const getSalesStats = () => api<Stats>('GET', '/sales/stats')
 

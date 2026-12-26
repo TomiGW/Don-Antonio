@@ -4,7 +4,7 @@
  */
 import type { Db, Queryable } from '../../db/db.js'
 import { isUniqueViolation } from '../../db/errors.js'
-import { badRequest, conflict, invalidField, notFound, unprocessable } from '../../errors.js'
+import { badRequest, conflict, invalidField, notFound } from '../../errors.js'
 import { findCategory, indexCategories, parseKind, priceShape, type CategoryIndex } from '../../domain/categories.js'
 import { PRODUCT_CODE_RE, validateProductInput, type ProductInput } from '../../domain/validation.js'
 import { audit } from '../common/audit.js'
@@ -47,11 +47,13 @@ export async function manualLoad(db: Db, actor: string, raw: Record<string, unkn
     let code: string
     let stock: number
     let action: LoadAction
+    let resultingCost: string | null = input.precio_costo ?? null // costo del producto tras la carga (puede ser NULL)
 
     if (input.codigo) {
       const existing = await repo.findActiveForUpdate(q, input.codigo)
       if (!existing) throw notFound(`El producto '${input.codigo}' no existe.`)
       productId = existing.id
+      if (input.precio_costo === undefined) resultingCost = existing.cost_price // vacío: conserva el costo actual
       code = existing.code
       stock = await repo.updateProductAddStock(q, productId, input)
       action = input.cantidad > 0 ? 'stock_added' : 'updated'
@@ -65,7 +67,7 @@ export async function manualLoad(db: Db, actor: string, raw: Record<string, unkn
 
     if (input.cantidad > 0) {
       const distributorId = await repo.upsertDistributor(q, input.distribuidor)
-      await repo.insertEntry(q, { productId, distributorId, delta: input.cantidad, unitCost: input.precio_costo, source: 'manual' })
+      await repo.insertEntry(q, { productId, distributorId, delta: input.cantidad, unitCost: resultingCost, source: 'manual' })
     }
     await audit(q, actor, action === 'created' ? 'product.create' : 'product.stock_add', { codigo: code, cantidad: input.cantidad })
     return { codigo: code, accion: action, stock }
@@ -129,14 +131,11 @@ export async function editProduct(db: Db, actor: string, codigo: string, changes
   }))
 }
 
-/** Ajuste manual del stock. Solo pesables (los unitarios se mueven con ingresos y ventas). Queda registrado como movimiento. */
+/** Ajuste manual del stock (unitarios y pesables): fija el valor absoluto. Queda registrado como movimiento. */
 export async function adjustStock(db: Db, actor: string, codigo: string, newStock: number) {
   return db.tx(async (q) => {
     const product = await repo.findActiveForUpdate(q, codigo)
     if (!product) throw notFound(`El producto '${codigo}' no existe.`)
-    if (product.kind !== 'pesable') {
-      throw unprocessable('STOCK_ADJUST_NOT_ALLOWED', 'El ajuste manual de stock solo está disponible para productos pesables.')
-    }
     const delta = newStock - product.stock
     if (delta !== 0) {
       await repo.insertEntry(q, { productId: product.id, distributorId: null, delta, unitCost: product.cost_price, source: 'adjustment' })
@@ -144,25 +143,6 @@ export async function adjustStock(db: Db, actor: string, codigo: string, newStoc
       await audit(q, actor, 'product.stock_adjust', { codigo, anterior: product.stock, nuevo: newStock })
     }
     return { codigo, stock: newStock }
-  })
-}
-
-/**
- * "Reducir stock" de un pesable (p. ej. un fiambre): se vendió una pieza entera (las ventas por peso no descuentan stock).
- * Baja 1 unidad y queda como movimiento `whole_unit` en el libro. Solo pesables y con stock disponible.
- */
-export async function reduceWholeUnit(db: Db, actor: string, codigo: string) {
-  return db.tx(async (q) => {
-    const product = await repo.findActiveForUpdate(q, codigo)
-    if (!product) throw notFound(`El producto '${codigo}' no existe.`)
-    if (product.kind !== 'pesable') {
-      throw unprocessable('REDUCE_STOCK_NOT_ALLOWED', 'Reducir stock solo está disponible para productos pesables.')
-    }
-    if (product.stock <= 0) throw unprocessable('NO_STOCK', 'No hay stock disponible para reducir.')
-    await repo.insertEntry(q, { productId: product.id, distributorId: null, delta: -1, unitCost: product.cost_price, source: 'whole_unit' })
-    await repo.addToStock(q, product.id, -1)
-    await audit(q, actor, 'product.whole_unit_sold', { codigo, anterior: product.stock, nuevo: product.stock - 1 })
-    return { codigo, stock: product.stock - 1 }
   })
 }
 

@@ -139,13 +139,14 @@ Ok "Base de datos lista"
 Titulo "Accesos directos"
 $sh = New-Object -ComObject WScript.Shell
 $bat = Join-Path $Raiz 'despliegue\2_INICIAR_DON_ANTONIO.bat'
+$ico = Join-Path $Raiz 'despliegue\don-antonio.ico'
 $lnk = $sh.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Don Antonio.lnk'))
-$lnk.TargetPath = $bat; $lnk.WorkingDirectory = Split-Path $bat; $lnk.Description = 'Iniciar Don Antonio'; $lnk.Save()
+$lnk.TargetPath = $bat; $lnk.WorkingDirectory = Split-Path $bat; $lnk.Description = 'Iniciar Don Antonio'; $lnk.IconLocation = "$ico,0"; $lnk.Save()
 Ok "Se creo el acceso 'Don Antonio' en el Escritorio"
 $r = Read-Host "Desea que Don Antonio se inicie solo cuando se enciende la PC? (S/N)"
 if ($r -match '^[sSyY]') {
     $st = $sh.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Startup')) 'Don Antonio.lnk'))
-    $st.TargetPath = $bat; $st.WorkingDirectory = Split-Path $bat; $st.WindowStyle = 7; $st.Save()
+    $st.TargetPath = $bat; $st.WorkingDirectory = Split-Path $bat; $st.WindowStyle = 7; $st.IconLocation = "$ico,0"; $st.Save()
     Ok "Inicio automatico activado"
 }
 

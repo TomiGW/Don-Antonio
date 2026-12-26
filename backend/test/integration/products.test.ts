@@ -8,7 +8,7 @@ const unit = (o: Record<string, unknown> = {}) => ({
   nombre: 'Queso cremoso', marca: 'La Serenísima', categoria: 'Lacteos', tipo: 'unitario', descripcion: 'Queso para untar 300 g', precio: 1500, precio_costo: 900, cantidad: 10, ...o,
 })
 const peso = (o: Record<string, unknown> = {}) => ({
-  nombre: 'Jamón cocido', marca: 'Paladini', categoria: 'Fiambres', tipo: 'pesable', precio_100g: 800, precio_250g: 1900, precio_costo: 5000, cantidad: 3, ...o,
+  nombre: 'Jamón cocido', marca: 'Paladini', categoria: 'Fiambres', tipo: 'pesable', precio_100g: 800, precio_250g: 760, precio_costo: 5000, cantidad: 3, ...o,
 })
 
 describe('productos', () => {
@@ -51,7 +51,7 @@ describe('productos', () => {
       const p = await row(codigo)
       expect(p.kind).toBe('pesable')
       expect(p.price_unit).toBeNull()
-      expect([Number(p.price_100g), Number(p.price_250g)]).toEqual([800, 1900])
+      expect([Number(p.price_100g), Number(p.price_250g)]).toEqual([800, 760])
     })
 
     it('genera códigos distintos y consecutivos', async () => {
@@ -85,7 +85,7 @@ describe('productos', () => {
     it('el tipo se elige y se combina con cualquier categoría (pesable o unitario)', async () => {
       const cases: [string, string, Record<string, unknown>][] = [
         ['Fiambres', 'unitario', { precio: 700 }],
-        ['Fiambres', 'pesable', { precio_100g: 800, precio_250g: 1900 }],
+        ['Fiambres', 'pesable', { precio_100g: 800, precio_250g: 760 }],
         ['Lacteos', 'unitario', { precio: 1500 }],
         ['Lacteos', 'pesable', { precio: 4000 }],
         ['Bebidas', 'pesable', { precio: 900 }],
@@ -103,7 +103,7 @@ describe('productos', () => {
       const p = await row(codigo)
       expect(p).toMatchObject({ kind: 'pesable', price_100g: null, price_250g: null })
       expect(Number(p.price_unit)).toBe(4500)
-      expect((await post(unit({ nombre: 'X', tipo: 'pesable', precio: undefined, precio_100g: 8, precio_250g: 19 }))).statusCode).toBe(400)
+      expect((await post(unit({ nombre: 'X', tipo: 'pesable', precio: undefined, precio_100g: 8, precio_250g: 7 }))).statusCode).toBe(400)
     })
 
     it('tipo: obligatorio y solo "pesable" o "unitario"', async () => {
@@ -128,13 +128,13 @@ describe('productos', () => {
       expect((await post(peso({ precio_100g: undefined }))).statusCode).toBe(400)
       expect((await post(peso({ precio: 10 }))).statusCode).toBe(400)
       expect((await post(peso({ nombre: 'Fiambre unitario', tipo: 'unitario' }))).statusCode).toBe(400) // trae precios por tramos
-      expect((await post(unit({ categoria: 'Bebidas', precio: undefined, precio_100g: 8, precio_250g: 19 }))).statusCode).toBe(400)
+      expect((await post(unit({ categoria: 'Bebidas', precio: undefined, precio_100g: 8, precio_250g: 7 }))).statusCode).toBe(400)
     })
 
     it('la descripción es opcional', async () => {
       const { codigo } = (await post(unit({ descripcion: undefined }))).json()
       expect((await row(codigo)).description).toBeNull()
-      expect((await post(unit({ nombre: 'Z', descripcion: '=1+1' }))).statusCode).toBe(400)
+      expect((await post(unit({ nombre: 'Z', descripcion: 'a\u0000b' }))).statusCode).toBe(400)
     })
 
     it('rechaza campos desconocidos (incluido stock) y tipos mal formados', async () => {
@@ -288,7 +288,7 @@ describe('productos', () => {
       expect(await row(codigo)).toMatchObject({ kind: 'unitario', category_id: 1 })
       await patch(codigo, { tipo: 'pesable', precio: 4000 }) // Fiambres pesable por kilo no existe: pide tramos
       expect((await patch(codigo, { tipo: 'pesable' })).statusCode).toBe(400)
-      const ok = await patch(codigo, { tipo: 'pesable', precio_100g: 100, precio_250g: 220 })
+      const ok = await patch(codigo, { tipo: 'pesable', precio_100g: 100, precio_250g: 95 })
       expect(ok.statusCode).toBe(200)
       expect(await row(codigo)).toMatchObject({ kind: 'pesable', price_unit: null, category_id: 1 })
     })
@@ -326,7 +326,7 @@ describe('productos', () => {
     })
   })
 
-  describe('PATCH /products/:code/stock (ajuste manual, solo pesables)', () => {
+  describe('PATCH /products/:code/stock (ajuste manual)', () => {
     const adjust = (code: string, payload: unknown) => app.inject({ method: 'PATCH', url: `/api/v1/products/${code}/stock`, payload: payload as any, headers: auth })
     it('pesable: fija el stock absoluto y registra un movimiento adjustment', async () => {
       const { codigo } = (await post(peso({ cantidad: 5 }))).json()
@@ -342,12 +342,14 @@ describe('productos', () => {
       await adjust(codigo, { stock: 5 })
       expect(await entries(codigo)).toHaveLength(1)
     })
-    it('unitario ⇒ 422 y no cambia nada', async () => {
+    it('unitario: también fija el stock absoluto y registra un movimiento adjustment', async () => {
       const { codigo } = (await post(unit())).json()
       const res = await adjust(codigo, { stock: 1 })
-      expect(res.statusCode).toBe(422)
-      expect(res.json().error.code).toBe('STOCK_ADJUST_NOT_ALLOWED')
-      expect((await row(codigo)).stock).toBe(10)
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toEqual({ codigo, stock: 1 })
+      expect((await row(codigo)).stock).toBe(1)
+      expect((await entries(codigo)).at(-1)).toMatchObject({ source: 'adjustment', delta: -9 })
+      expect(await sumDelta(codigo)).toBe(1)
     })
     it('valores inválidos ⇒ 400; inexistente ⇒ 404', async () => {
       const { codigo } = (await post(peso())).json()

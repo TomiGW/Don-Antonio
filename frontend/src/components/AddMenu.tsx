@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import ImportModal from './ImportModal'
 import ProductFormModal from './ProductFormModal'
 import LabelModal from './LabelModal'
@@ -11,7 +11,11 @@ export default function AddMenu() {
   const [menu, setMenu] = useState(false)
   const [abierto, setAbierto] = useState<Abierto>(null)
 
+  const fabRef = useRef<HTMLButtonElement>(null)
+
   function elegir(a: Abierto) {
+    // La opción del menú desaparece: el foco queda en "+" para que el pop up lo devuelva ahí al cerrarse.
+    fabRef.current?.focus()
     setMenu(false)
     setAbierto(a)
   }
@@ -27,6 +31,7 @@ export default function AddMenu() {
           </div>
         )}
         <button
+          ref={fabRef}
           className="fab"
           aria-label="Añadir productos"
           aria-expanded={menu}

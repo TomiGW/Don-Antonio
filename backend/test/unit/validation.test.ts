@@ -8,7 +8,7 @@ const unitario = {
 }
 const pesable = {
   nombre: 'Jamón cocido', marca: 'Paladini', categoria: 'Fiambres', tipo: 'pesable',
-  precio_100g: 800, precio_250g: 1900, precio_costo: 5000, cantidad: 3,
+  precio_100g: 800, precio_250g: 760, precio_costo: 5000, cantidad: 3,
 }
 const validate = (raw: Record<string, unknown>, opts?: { requireCode?: boolean }) => validateProductInput(raw, SEED_INDEX, opts)
 const fields = (r: ReturnType<typeof validateProductInput>) => (r.ok ? [] : r.errors.map((e) => e.field))
@@ -26,7 +26,7 @@ describe('validateProductInput', () => {
   it('acepta un pesable válido con sus dos precios', () => {
     const r = validate(pesable)
     expect(r.ok).toBe(true)
-    if (r.ok) expect(r.value).toMatchObject({ precio: null, precio_100g: '800.00', precio_250g: '1900.00' })
+    if (r.ok) expect(r.value).toMatchObject({ precio: null, precio_100g: '800.00', precio_250g: '760.00' })
   })
 
   it('usa los mensajes exactos del documento', () => {
@@ -40,9 +40,45 @@ describe('validateProductInput', () => {
     }
   })
 
-  it.each(['nombre', 'marca', 'categoria', 'tipo', 'precio_costo', 'cantidad'])('exige %s', (f) => {
+  it.each(['nombre', 'marca', 'categoria', 'tipo', 'cantidad'])('exige %s', (f) => {
     expect(fields(validate({ ...unitario, [f]: undefined }))).toEqual([f])
     expect(fields(validate({ ...unitario, [f]: '   ' }))).toEqual([f])
+  })
+
+  describe('precio_costo opcional', () => {
+    const cost = (v: unknown) => validate({ ...unitario, precio_costo: v })
+    it.each([undefined, null, '', '   '])('vacío (%j) es válido y queda sin costo', (v) => {
+      const r = cost(v)
+      expect(r.ok).toBe(true)
+      if (r.ok) expect(r.value.precio_costo ?? null).toBeNull()
+    })
+    it('sin la clave precio_costo también es válido (unitario y pesable)', () => {
+      const { precio_costo: _a, ...u } = unitario
+      const { precio_costo: _b, ...p } = pesable
+      expect(validate(u).ok).toBe(true)
+      expect(validate(p).ok).toBe(true)
+    })
+    it.each(['-', ' - ', '\t-\t'])('un guion (%j) es válido y queda sin costo (NULL)', (v) => {
+      const r = cost(v)
+      expect(r.ok).toBe(true)
+      if (r.ok) expect(r.value.precio_costo ?? null).toBeNull()
+    })
+    it('el cero es un costo válido y NO es lo mismo que sin costo', () => {
+      const r = cost(0)
+      expect(r.ok && r.value.precio_costo).toBe('0.00')
+    })
+    it('un número válido se normaliza a 2 decimales (también en texto)', () => {
+      expect(cost(12.5).ok && (cost(12.5) as any).value.precio_costo).toBe('12.50')
+      expect((cost('900') as any).value.precio_costo).toBe('900.00')
+    })
+    it.each([-1, -0.01, 'abc', '--', '-5', '12abc', 'NaN', 'Infinity', {}, [], true, 1e15])('inválido (%j) => error INVALID de precio_costo', (v) => {
+      const r = cost(v)
+      expect(r.ok).toBe(false)
+      if (!r.ok) expect(r.errors).toEqual([{ field: 'precio_costo', code: 'INVALID', message: invalidMsg('precio_costo') }])
+    })
+    it('un costo inválido no tapa otros errores y no genera MISSING', () => {
+      expect(fields(validate({ ...unitario, nombre: undefined, precio_costo: 'x' }))).toEqual(['nombre', 'precio_costo'])
+    })
   })
 
   it('la categoría tiene que existir; se compara sin tildes ni mayúsculas y se guarda con su nombre oficial', () => {
@@ -68,11 +104,11 @@ describe('validateProductInput', () => {
     }
   })
 
-  it('descripción: opcional, recortada y con las mismas reglas de seguridad que los demás textos', () => {
+  it('descripción: opcional, recortada y con las mismas reglas que los demás textos', () => {
     expect((validate(unitario).ok && (validate(unitario) as any).value.descripcion)).toBeNull()
     const r = validate({ ...unitario, descripcion: '  Cremoso, 300 g ' })
     expect(r.ok && r.value.descripcion).toBe('Cremoso, 300 g')
-    for (const bad of ['=1+1', 'a\u0000b', 'x'.repeat(501)]) {
+    for (const bad of ['a\u0000b', 'x'.repeat(501)]) {
       expect(fields(validate({ ...unitario, descripcion: bad }))).toEqual(['descripcion'])
     }
   })
@@ -137,20 +173,28 @@ describe('validateProductInput', () => {
     expect(fields(validate({ ...unitario, es_oferta: 'quizás' }))).toEqual(['es_oferta'])
   })
 
-  it('textos: recorta, limita largo y rechaza fórmulas y caracteres de control', () => {
+  it('textos: recorta, limita largo y rechaza caracteres de control', () => {
     const r = validate({ ...unitario, nombre: '  Queso  ' })
     expect(r.ok && r.value.nombre).toBe('Queso')
-    for (const bad of ['=HYPERLINK("http://x")', '+cmd|calc', '@SUM(A1)', '-2+3', 'a\u0000b', 'x'.repeat(121)]) {
+    for (const bad of ['a\u0000b', 'x'.repeat(121)]) {
       expect(fields(validate({ ...unitario, nombre: bad }))).toEqual(['nombre'])
+    }
+  })
+
+  it('textos que empiezan con = + - @ son válidos y se conservan idénticos (son datos, no fórmulas)', () => {
+    for (const ok of ['=HYPERLINK("http://x")', '+cmd|calc', '@SUM(A1)', '-5% Oferta', '+Queso', "x'); DROP TABLE products;--"]) {
+      const r = validate({ ...unitario, nombre: ok, marca: ok, descripcion: ok, distribuidor: ok })
+      expect(r.ok, ok).toBe(true)
+      if (r.ok) expect([r.value.nombre, r.value.marca, r.value.descripcion, r.value.distribuidor]).toEqual([ok, ok, ok, ok])
     }
   })
 
   it('distribuidor es opcional y se valida como texto', () => {
     expect(validate({ ...unitario, distribuidor: 'Distribuidora Sur' }).ok).toBe(true)
-    expect(fields(validate({ ...unitario, distribuidor: '=1+1' }))).toEqual(['distribuidor'])
+    expect(fields(validate({ ...unitario, distribuidor: 'a\u0007b' }))).toEqual(['distribuidor'])
   })
 
   it('acumula todos los errores en orden estable', () => {
-    expect(fields(validate({}))).toEqual(['nombre', 'marca', 'categoria', 'tipo', 'precio_costo', 'cantidad'])
+    expect(fields(validate({}))).toEqual(['nombre', 'marca', 'categoria', 'tipo', 'cantidad'])
   })
 })

@@ -13,3 +13,6 @@ export const formatDateTime = (iso: string) => dateTimeFormat.format(new Date(is
 
 /** Minúsculas y sin tildes: para comparar textos como lo hace el backend. */
 export const normalizeText = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim()
+
+/** Importe escrito con coma o punto → pesos; null si no es un importe. */
+export const parseMoneyText = (text: string) => (/^\d+([.,]\d{1,2})?$/.test(text.trim()) ? Number(text.trim().replace(',', '.')) : null)

@@ -19,7 +19,7 @@ export interface ProductRow {
   price_unit: string | null
   price_100g: string | null
   price_250g: string | null
-  cost_price: string
+  cost_price: string | null
   stock: number
   is_offer: boolean
   last_entry_at?: Date | string | null
@@ -31,7 +31,7 @@ const toNumberOrNull = (v: string | null) => (v === null ? null : Number(v))
 export const toDto = (r: ProductRow) => ({
   codigo: r.code, nombre: r.name, marca: r.brand, descripcion: r.description, categoria: r.category_name, tipo: r.kind,
   precio: toNumberOrNull(r.price_unit), precio_100g: toNumberOrNull(r.price_100g), precio_250g: toNumberOrNull(r.price_250g),
-  precio_costo: Number(r.cost_price), stock: r.stock, es_oferta: r.is_offer,
+  precio_costo: toNumberOrNull(r.cost_price), stock: r.stock, es_oferta: r.is_offer,
 })
 
 /** SELECT base de productos: todas sus columnas más el nombre de la categoría. Los filtros usan el alias `p`. */
@@ -85,8 +85,8 @@ export async function upsertDistributor(q: Queryable, name: string | null): Prom
 
 /** Agrega un movimiento al libro de stock (`stock_entries`). `delta` es positivo salvo en ajustes manuales. */
 export async function insertEntry(q: Queryable, e: {
-  productId: number | string; distributorId: number | null; delta: number; unitCost: string
-  source: 'manual' | 'import' | 'adjustment' | 'sale' | 'sale_reversal' | 'whole_unit'; batchId?: string | null
+  productId: number | string; distributorId: number | null; delta: number; unitCost: string | null
+  source: 'manual' | 'import' | 'adjustment' | 'sale' | 'sale_reversal'; batchId?: string | null
 }) {
   await q.query(
     `INSERT INTO stock_entries (product_id, distributor_id, delta, unit_cost, source, import_batch_id)
@@ -107,7 +107,7 @@ export async function insertProduct(q: Queryable, p: ProductInput): Promise<{ id
              $12::int, $13, CASE WHEN $12::int > 0 THEN now() END)
      RETURNING id, code`,
     [p.nombre, p.marca, normalizeKey(p.nombre), normalizeKey(p.marca), p.descripcion, p.categoria_id, p.tipo, p.precio,
-     p.precio_100g, p.precio_250g, p.precio_costo, p.cantidad, p.es_oferta])
+     p.precio_100g, p.precio_250g, p.precio_costo ?? null, p.cantidad, p.es_oferta])
   return { id: Number(r.rows[0]!.id), code: r.rows[0]!.code }
 }
 
@@ -115,10 +115,35 @@ export async function insertProduct(q: Queryable, p: ProductInput): Promise<{ id
 export async function updateProductAddStock(q: Queryable, id: number | string, p: ProductInput): Promise<number> {
   const r = await q.query<{ stock: number }>(
     `UPDATE products SET name=$2, brand=$3, name_key=$4, brand_key=$5, description=$6, category_id=$7, kind=$8::product_kind,
-            price_unit=$9, price_100g=$10, price_250g=$11, cost_price=$12, is_offer=$13, stock = stock + $14::int,
+            price_unit=$9, price_100g=$10, price_250g=$11, cost_price = CASE WHEN $15::bool THEN $12::numeric ELSE cost_price END, is_offer=$13, stock = stock + $14::int,
             last_entry_at = CASE WHEN $14::int > 0 THEN now() ELSE last_entry_at END, updated_at = now()
      WHERE id=$1 RETURNING stock`,
     [id, p.nombre, p.marca, normalizeKey(p.nombre), normalizeKey(p.marca), p.descripcion, p.categoria_id, p.tipo, p.precio,
-     p.precio_100g, p.precio_250g, p.precio_costo, p.es_oferta, p.cantidad])
+     p.precio_100g, p.precio_250g, p.precio_costo ?? null, p.es_oferta, p.cantidad, p.precio_costo !== undefined])
   return r.rows[0]!.stock
+}
+
+/**
+ * Productos activos para exportar a Excel, ordenados por categoría (alfabética por `name_key`; sin categoría al final),
+ * luego nombre y marca. El distribuidor es el del último ingreso que tuvo uno.
+ */
+export async function listActiveForExport(q: Queryable): Promise<ExportRow[]> {
+  const r = await q.query<ExportRow>(
+    `SELECT p.code, p.name, p.brand, c.name AS category, p.kind, p.description, p.price_unit, p.price_100g, p.price_250g,
+            p.cost_price, p.stock, p.is_offer, d.name AS distributor
+       FROM products p
+       LEFT JOIN categories c ON c.id = p.category_id
+       LEFT JOIN LATERAL (
+         SELECT d.name FROM stock_entries se JOIN distributors d ON d.id = se.distributor_id
+          WHERE se.product_id = p.id ORDER BY se.entered_at DESC, se.id DESC LIMIT 1
+       ) d ON true
+      WHERE p.deleted_at IS NULL
+      ORDER BY (c.id IS NULL), c.name_key, p.name_key, p.brand_key, p.id`)
+  return r.rows
+}
+
+export interface ExportRow {
+  code: string; name: string; brand: string; category: string | null; kind: 'pesable' | 'unitario'
+  description: string | null; price_unit: string | null; price_100g: string | null; price_250g: string | null
+  cost_price: string | null; stock: number; is_offer: boolean; distributor: string | null
 }

@@ -27,8 +27,6 @@ Quién implementa cada ruta: auth → [`modules/auth/routes.ts`](../backend/src/
 | 413 | `PAYLOAD_TOO_LARGE` | Archivo o cuerpo demasiado grande. |
 | 415 | `UNSUPPORTED_FILE` | El archivo no es un `.xlsx` válido. |
 | 422 | `AMBIGUOUS_PRODUCT` | Hay varios productos con ese nombre (etiquetas). |
-| 422 | `STOCK_ADJUST_NOT_ALLOWED` | Ajuste manual de stock sobre un unitario. |
-| 422 | `REDUCE_STOCK_NOT_ALLOWED` / `NO_STOCK` | "Reducir stock" sobre un unitario / sobre un fiambre sin stock. |
 | 422 | `INSUFFICIENT_STOCK` | Una venta pide más unidades de un unitario que las disponibles (no se guarda nada). |
 | 422 | `MISSING_COLUMN`, `EMPTY_FILE`, `TOO_MANY_ROWS`, `TOO_LARGE_UNCOMPRESSED`, `PARSE_FAILED` | Problemas del archivo Excel (ver [carga masiva](backend/carga-masiva.md)). |
 | 429 | `RATE_LIMITED` | Demasiadas solicitudes. |
@@ -60,21 +58,20 @@ Quién implementa cada ruta: auth → [`modules/auth/routes.ts`](../backend/src/
 
 | Ruta | Descripción |
 |---|---|
-| `GET /categories` | Lista de categorías en orden de creación: `{items: [{id, nombre, tramos}]}`. `tramos: true` significa que los productos **pesables** de esa categoría se cobran por tramos de 100 g / 250 g (hoy solo *Fiambres*); en las demás, el precio de un pesable es por kilo. |
-| `POST /categories` `{nombre}` | Crea una categoría nueva (201 con `{id, nombre, tramos: false}`: sus pesables se cobran por kilo). El nombre es texto de hasta 40 caracteres, sin caracteres de control ni inicio de fórmula. 409 `DUPLICATE_CATEGORY` si ya existe (se compara sin tildes ni mayúsculas). La categoría queda disponible al instante para cargar productos y en la planilla de carga masiva. |
+| `GET /categories` | Lista de categorías en orden de creación: `{items: [{id, nombre, tramos}]}`. `tramos: true` significa que los productos **pesables** de esa categoría se cobran por tramos: precio cada 100 g, con un precio menor desde 250 g (hoy solo *Fiambres*); en las demás, el precio de un pesable es por kilo. |
+| `POST /categories` `{nombre}` | Crea una categoría nueva (201 con `{id, nombre, tramos: false}`: sus pesables se cobran por kilo). El nombre es texto de hasta 40 caracteres, sin caracteres de control (puede empezar con `= + - @`: se trata siempre como texto). 409 `DUPLICATE_CATEGORY` si ya existe (se compara sin tildes ni mayúsculas). La categoría queda disponible al instante para cargar productos y en la planilla de carga masiva. |
 
 ## Productos
 
-El objeto producto de las respuestas: `{codigo, nombre, marca, descripcion, categoria, tipo, precio, precio_100g, precio_250g, precio_costo, stock, es_oferta}` (precios `null` cuando no aplican). `categoria` es el nombre de la categoría (`null` solo en productos viejos que todavía no tienen una) y `tipo` (`pesable` / `unitario`) **se elige al cargar** y se combina con cualquier categoría. Precios: un unitario usa `precio` (por unidad); un pesable de *Fiambres* usa `precio_100g` + `precio_250g`; un pesable de cualquier otra categoría usa `precio` como **precio por kilo**. Los que no corresponden se rechazan. Ver [`modelo-de-datos.md`](modelo-de-datos.md).
+El objeto producto de las respuestas: `{codigo, nombre, marca, descripcion, categoria, tipo, precio, precio_100g, precio_250g, precio_costo, stock, es_oferta}` (precios `null` cuando no aplican). `categoria` es el nombre de la categoría (`null` solo en productos viejos que todavía no tienen una) y `tipo` (`pesable` / `unitario`) **se elige al cargar** y se combina con cualquier categoría. Precios: un unitario usa `precio` (por unidad); un pesable de *Fiambres* usa `precio_100g` + `precio_250g` (ambos por cada 100 g; el segundo se aplica desde 250 g); un pesable de cualquier otra categoría usa `precio` como **precio por kilo**. Los que no corresponden se rechazan. Ver [`modelo-de-datos.md`](modelo-de-datos.md).
 
 | Ruta | Descripción |
 |---|---|
-| `POST /products` | **Carga manual.** Cuerpo: `nombre, marca, categoria, descripcion?, precio*, precio_costo, cantidad, distribuidor?, es_oferta?, codigo?`. **Sin `codigo`** crea el producto (código autogenerado). **Con `codigo`** actualiza el catálogo del existente y **suma** `cantidad` al stock. Respuesta: `{codigo, accion: "created"\|"stock_added"\|"updated", stock}`. |
+| `POST /products` | **Carga manual.** Cuerpo: `nombre, marca, categoria, descripcion?, precio*, precio_costo? (vacío = conserva/NULL; `"-"` = sin costo), cantidad, distribuidor?, es_oferta?, codigo?`. **Sin `codigo`** crea el producto (código autogenerado). **Con `codigo`** actualiza el catálogo del existente y **suma** `cantidad` al stock. Respuesta: `{codigo, accion: "created"\|"stock_added"\|"updated", stock}`. |
 | `GET /products?q=&limit=&offset=` | Listado paginado de activos, ordenado por nombre. `q` busca por nombre (sin tildes/mayúsculas) o por código (prefijo). `limit` 1–200 (50 por defecto). Respuesta: `{items[], total}`; cada ítem trae además `ultimo_ingreso`. |
 | `GET /products/suggest?q=` | Autocompletado: hasta 10 productos; primero los que **empiezan** con el texto. Respuesta `{items[]}`. |
 | `PATCH /products/:codigo` | Edita campos del catálogo (todos opcionales, al menos uno): `nombre, marca, descripcion, categoria, tipo, precio, precio_100g, precio_250g, precio_costo, es_oferta` (`descripcion: null` la borra). No cambia `stock` ni `codigo`. Si el cambio de `tipo` o `categoria` cambia la forma del precio (unidad ↔ kilo ↔ tramos de Fiambres) hay que enviar los precios nuevos. Respuesta `{codigo}`. |
-| `PATCH /products/:codigo/stock` `{stock}` | Fija el stock a mano. **Solo pesables** (422 si es unitario). Registra un movimiento de ajuste. |
-| `POST /products/:codigo/reduce-stock` | **Fiambre vendido entero:** baja 1 pieza del stock y la registra (movimiento `whole_unit`). **Solo pesables** (422 `REDUCE_STOCK_NOT_ALLOWED` si es unitario, 422 `NO_STOCK` si el stock es 0). Respuesta `{codigo, stock}`. |
+| `PATCH /products/:codigo/stock` `{stock}` | Fija el stock a mano (valor absoluto, entero ≥ 0), en unitarios y pesables. Registra un movimiento de ajuste. |
 | `DELETE /products` `{codes: [...]}` | Borrado lógico de 1 a 500 códigos. Respuesta `{deleted[], warnings[]}`: los códigos inexistentes no fallan, vuelven en `warnings`. |
 
 ## Carga masiva (`/imports/products`)
@@ -82,7 +79,8 @@ El objeto producto de las respuestas: `{codigo, nombre, marca, descripcion, cate
 | Ruta | Descripción |
 |---|---|
 | `GET /imports/products/template` | Descarga `plantilla-productos.xlsx`. |
-| `POST /imports/products/dry-run` | `multipart/form-data` con un campo `file` (`.xlsx`). **No guarda productos.** Respuesta: informe `{batchId, canContinue, summary, errors[], warnings[], totalErrors, totalWarnings, errorsTruncated, warningsTruncated}`. `batchId` es `null` si hay errores. |
+| `GET /imports/products/export` | Descarga `productos-AAAA-MM-DD.xlsx` con todos los productos activos (sin eliminados) en el formato de la plantilla, ordenados por categoría (alfabético), nombre y marca. Productos sin categoría al final. El distribuidor es el del último ingreso que lo tuvo. |
+| `POST /imports/products/dry-run` | `multipart/form-data` con un campo `file` (`.xlsx`). **No guarda productos.** Respuesta: informe `{batchId, canContinue, summary, errors[], warnings[], totalErrors, totalWarnings, errorsTruncated, warningsTruncated}`. `batchId` es `null` si hay errores. Un pesable de Fiambres con `precio_250g` mayor que `precio_100g` agrega en `warnings` el código `TIER_PRICE_HIGHER` (no bloquea; si son iguales no avisa). |
 | `POST /imports/products/:batchId/commit` | Aplica el lote validado en una transacción. Respuesta `{batchId, created, updated, stockAdded}`. Repetirlo responde 409 `ALREADY_COMMITTED`. |
 | `DELETE /imports/products/:batchId` | Cancela un lote pendiente. 204. |
 
@@ -105,7 +103,7 @@ Ventas manuales, sin facturación. **No se editan** (no hay `PATCH`/`PUT`). El o
 |---|---|
 | `POST /sales` | Cuerpo: `{items: [{codigo, cantidad}], forma_pago: "efectivo"\|"transferencia"\|"debito", pago_cliente?}`. `pago_cliente` es obligatorio solo en efectivo y debe ser ≥ al total; el `vuelto` lo calcula el servidor. Unitarios: baja el stock (422 `INSUFFICIENT_STOCK` si no alcanza). Fiambres: peso en gramos (100 a 50.000), precio por tramo como en las etiquetas, **sin** descontar stock. Todo en una transacción. |
 | `GET /sales?limit=&offset=` | Historial paginado (más nuevas primero, sin las borradas). `limit` 1–200 (50 por defecto). `{items[], total}`. |
-| `DELETE /sales/:id` | Borrado lógico (la reconfirmación la pide el frontend). Devuelve al stock las unidades de los unitarios (movimiento `sale_reversal`); los fiambres no se tocan. `{id, unidades_devueltas}`. |
+| `DELETE /sales/:id?devolver_stock=true\|false` | Borrado lógico (la reconfirmación la pide el frontend). Con `devolver_stock=true` (por defecto) devuelve al stock las unidades de los unitarios (movimiento `sale_reversal`); con `false` no registra movimiento ni cambia el stock. Otro valor ⇒ 400. Los fiambres no se tocan. `{id, unidades_devueltas}`. |
 | `GET /sales/stats` | Últimos 30 días (con hoy, hora de Buenos Aires): `{desde, hasta, total, ventas, ticket_promedio, serie[30]: {fecha, total, ventas}, mas_vendidos[5]: {codigo, nombre, tipo, cantidad, facturacion}}`. El ranking es por facturación. |
 | `GET /sales/export` | Descarga `historial-de-ventas.xlsx` con todas las ventas no borradas (una fila por venta). |
 

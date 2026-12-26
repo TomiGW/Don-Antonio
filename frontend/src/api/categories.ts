@@ -4,7 +4,7 @@ import { api } from './client'
 export interface Categoria {
   id: number
   nombre: string
-  /** true = sus productos pesables se cobran por tramos (precio por 100 gr y 250 gr; hoy solo Fiambres); false = por kilo. */
+  /** true = sus productos pesables se cobran por tramos (precio por 100 gr, con descuento desde 250 gr; hoy solo Fiambres); false = por kilo. */
   tramos: boolean
 }
 

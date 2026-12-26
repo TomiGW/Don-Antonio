@@ -9,7 +9,7 @@ const unit = (o: Record<string, unknown> = {}) => ({
   nombre: 'Queso cremoso', marca: 'La Serenísima', categoria: 'Lacteos', tipo: 'unitario', precio: 1500, precio_costo: 900, cantidad: 10, ...o,
 })
 const peso = (o: Record<string, unknown> = {}) => ({
-  nombre: 'Jamón cocido', marca: 'Paladini', categoria: 'Fiambres', tipo: 'pesable', precio_100g: 800, precio_250g: 1900, precio_costo: 5000, cantidad: 3, ...o,
+  nombre: 'Jamón cocido', marca: 'Paladini', categoria: 'Fiambres', tipo: 'pesable', precio_100g: 800, precio_250g: 760, precio_costo: 5000, cantidad: 3, ...o,
 })
 
 describe('ventas', () => {
@@ -68,7 +68,7 @@ describe('ventas', () => {
       const res = await sell({ items: [{ codigo: u, cantidad: 2 }, { codigo: f, cantidad: 500 }, ], forma_pago: 'efectivo', pago_cliente: 10000 })
       expect(res.statusCode).toBe(200)
       const v = res.json()
-      // 500 g con el tramo de 250 g: 500 * 1900 / 250 = 3800; + 2 * 1500
+      // 500 g con el precio desde 250 g: 500 * 760 / 100 = 3800; + 2 * 1500
       expect(v.items.find((i: any) => i.codigo === f)).toMatchObject({ tipo: 'pesable', cantidad: 500, subtotal: 3800 })
       expect(v.total).toBe(6800)
       expect(v).toMatchObject({ pago_cliente: 10000, vuelto: 3200 })
@@ -80,6 +80,25 @@ describe('ventas', () => {
       const f = await load(peso())
       const v = (await sell({ items: [{ codigo: f, cantidad: 150 }], forma_pago: 'debito' })).json()
       expect(v.total).toBe(1200)
+    })
+
+    it('el precio con descuento (por 100 g) se aplica desde 250 g, no antes', async () => {
+      const f = await load(peso())
+      for (const [gramos, total] of [[249, 1992], [250, 1900], [350, 2660], [500, 3800]] as const) {
+        const v = (await sell({ items: [{ codigo: f, cantidad: gramos }], forma_pago: 'debito' })).json()
+        expect(v.items[0]).toMatchObject({ cantidad: gramos, precio_unitario: total, subtotal: total })
+        expect(v.total).toBe(total)
+      }
+    })
+
+    it('etiqueta y venta dan el mismo importe en los dos tramos, con redondeo al centavo', async () => {
+      const f = await load(peso({ precio_100g: 800.55, precio_250g: 760.33 }))
+      const casos = [[100, 800.55], [249, 1993.37], [250, 1900.83], [251, 1908.43], [333, 2531.9], [1000, 7603.3]] as const
+      for (const [gramos, total] of casos) {
+        const etiqueta = (await call('POST', '/api/v1/labels/preview', { codigo: f, peso_g: gramos })).json()
+        const venta = (await sell({ items: [{ codigo: f, cantidad: gramos }], forma_pago: 'debito' })).json()
+        expect({ gramos, etiqueta: etiqueta.precio, venta: venta.total }).toEqual({ gramos, etiqueta: total, venta: total })
+      }
     })
 
     it('stock insuficiente ⇒ 422 y no se guarda nada', async () => {
@@ -167,6 +186,28 @@ describe('ventas', () => {
       expect((await db.query('SELECT deleted_at FROM sales WHERE code=$1', [id])).rows[0].deleted_at).not.toBeNull()
     })
 
+    it('con devolver_stock=false borra sin tocar el stock ni el libro y lo audita', async () => {
+      const code = await load(unit())
+      const id = (await sell({ items: [{ codigo: code, cantidad: 4 }], forma_pago: 'debito' })).json().id
+      const res = await call('DELETE', `/api/v1/sales/${id}?devolver_stock=false`)
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toEqual({ id, unidades_devueltas: 0 })
+      expect(await stockOf(code)).toBe(6)
+      expect(await ledgerSum(code)).toBe(6)
+      expect((await db.query(`SELECT count(*)::int AS n FROM stock_entries WHERE source='sale_reversal'`)).rows[0]).toMatchObject({ n: 0 })
+      expect((await db.query(`SELECT detail FROM audit_log WHERE action='sale.delete'`)).rows[0]).toMatchObject({ detail: { venta: id, devolver_stock: false } })
+      expect((await call('GET', '/api/v1/sales')).json().total).toBe(0)
+    })
+
+    it('devolver_stock inválido ⇒ 400 y la venta sigue', async () => {
+      const code = await load(unit())
+      const id = (await sell({ items: [{ codigo: code, cantidad: 1 }], forma_pago: 'debito' })).json().id
+      for (const q of ['devolver_stock=no', 'devolver_stock=', 'otro=1'])
+        expect((await call('DELETE', `/api/v1/sales/${id}?${q}`)).statusCode).toBe(400)
+      expect((await call('GET', '/api/v1/sales')).json().total).toBe(1)
+      expect(await stockOf(code)).toBe(9)
+    })
+
     it('no se puede borrar dos veces ni una venta inexistente', async () => {
       const code = await load(unit())
       const id = (await sell({ items: [{ codigo: code, cantidad: 1 }], forma_pago: 'debito' })).json().id
@@ -226,35 +267,21 @@ describe('ventas', () => {
       expect(row.getCell(8).value).toBe(100)
     })
 
+    it('seguridad: un producto cuyo nombre es una fórmula queda con apóstrofe (texto) en el export de ventas', async () => {
+      const evil = "=cmd|' /C calc'!A0"
+      const code = await load(unit({ nombre: evil }))
+      expect((await sell({ items: [{ codigo: code, cantidad: 1 }], forma_pago: 'efectivo', pago_cliente: 2000 })).statusCode).toBe(200)
+      const wb = new ExcelJS.Workbook()
+      await wb.xlsx.load((await call('GET', '/api/v1/sales/export')).rawPayload as any)
+      const row = wb.getWorksheet('Ventas')!.getRow(2)
+      for (const c of [3, 4]) {
+        expect(String(row.getCell(c).value).startsWith("'=cmd|")).toBe(true)
+        expect(typeof row.getCell(c).value).toBe('string')
+      }
+    })
+
     it('exige autenticación', async () => {
       expect((await call('GET', '/api/v1/sales/export', undefined, {})).statusCode).toBe(401)
-    })
-  })
-
-  describe('POST /products/:codigo/reduce-stock', () => {
-    it('baja 1 pieza de un fiambre y lo registra en el libro', async () => {
-      const f = await load(peso())
-      const res = await call('POST', `/api/v1/products/${f}/reduce-stock`)
-      expect(res.statusCode).toBe(200)
-      expect(res.json()).toEqual({ codigo: f, stock: 2 })
-      expect(await stockOf(f)).toBe(2)
-      expect(await ledgerSum(f)).toBe(2)
-      expect((await db.query(`SELECT delta FROM stock_entries WHERE source='whole_unit'`)).rows).toEqual([{ delta: -1 }])
-      expect(Number((await db.query(`SELECT count(*) n FROM audit_log WHERE action='product.whole_unit_sold'`)).rows[0].n)).toBe(1)
-    })
-
-    it('no deja bajar de 0, ni aplica a unitarios, ni a productos inexistentes', async () => {
-      const f = await load(peso({ cantidad: 1 }))
-      expect((await call('POST', `/api/v1/products/${f}/reduce-stock`)).statusCode).toBe(200)
-      expect((await call('POST', `/api/v1/products/${f}/reduce-stock`)).statusCode).toBe(422)
-      const u = await load(unit())
-      expect((await call('POST', `/api/v1/products/${u}/reduce-stock`)).statusCode).toBe(422)
-      expect((await call('POST', '/api/v1/products/NOEXISTE/reduce-stock')).statusCode).toBe(404)
-      expect(await stockOf(u)).toBe(10)
-    })
-
-    it('exige autenticación', async () => {
-      expect((await call('POST', '/api/v1/products/P-000001/reduce-stock', undefined, {})).statusCode).toBe(401)
     })
   })
 })

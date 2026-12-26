@@ -3,7 +3,7 @@
  *
  * El tipo (pesable / unitario) se elige al cargar el producto y es independiente de la categoría: hay Panificados
  * pesables y unitarios, Fiambres pesables y unitarios, etc. La categoría solo decide CÓMO se cobra un pesable:
- * en las de `tramos` (hoy solo Fiambres) por tramos de 100 g / 250 g; en las demás, por kilo.
+ * en las de `tramos` (hoy solo Fiambres) por precio cada 100 g, con descuento desde 250 g; en las demás, por kilo.
  */
 import { normalizeKey } from './normalize.js'
 
@@ -12,7 +12,7 @@ export type Kind = 'pesable' | 'unitario'
 export interface Category {
   id: number
   nombre: string
-  /** true = sus productos pesables se cobran por tramos (precio cada 100 g y 250 g); false = precio por kilo. */
+  /** true = sus productos pesables se cobran por tramos (precio cada 100 g, con un precio menor desde 250 g); false = precio por kilo. */
   tramos: boolean
 }
 

@@ -86,7 +86,8 @@ Los datos viven solo en esta PC. Para protegerlos:
 ## 5. Actualizar a una versión nueva
 1. Haga una copia de seguridad (sección 4).
 2. Cierre Don Antonio. Reemplace el contenido de `C:\DonAntonio` por el de la versión nueva, **conservando `backend\.env`** (ahí está la configuración) y las carpetas `copias_de_seguridad` y `logs`.
-3. Ejecute otra vez `1_INSTALAR.bat`: detecta que ya está instalado, actualiza los componentes y aplica los cambios de base de datos sin pedir claves.
+3. Ejecute otra vez `1_INSTALAR.bat`: detecta que ya está instalado, actualiza los componentes y aplica los cambios de base de datos sin pedir claves. Necesita Internet.
+4. Ese mismo paso vuelve a crear los accesos directos con el ícono de Don Antonio. Si la PC ya tenía inicio automático, responda **S** a *¿Iniciar solo al encender la PC?*: con **N** el inicio automático sigue funcionando, pero ese acceso queda sin el ícono.
 
 ---
 

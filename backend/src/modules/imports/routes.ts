@@ -4,9 +4,10 @@ import type { FastifyInstance } from 'fastify'
 import type { Config } from '../../config.js'
 import type { Db } from '../../db/db.js'
 import { AppError, missingField } from '../../errors.js'
-import { buildTemplate } from '../../excel/template.js'
+import { buildProductsExport, buildTemplate } from '../../excel/template.js'
 import { requireAuth } from '../../http/schemas.js'
 import { listCategories } from '../categories/repo.js'
+import { listActiveForExport } from '../products/repo.js'
 import * as service from './service.js'
 
 const batchIdParam = { type: 'object', required: ['batchId'], properties: { batchId: { type: 'string', format: 'uuid' } } }
@@ -44,5 +45,15 @@ export async function importRoutes(app: FastifyInstance, opts: { db: Db; config:
       .header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
       .header('content-disposition', 'attachment; filename="plantilla-productos.xlsx"')
       .send(await buildTemplate(await listCategories(db)))
+  })
+
+  // Exporta los productos activos con el formato de la plantilla (por categoría, nombre y marca).
+  app.get('/imports/products/export', async (_req, reply) => {
+    const [categories, products] = await Promise.all([listCategories(db), listActiveForExport(db)])
+    const day = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Argentina/Buenos_Aires' })
+    return reply
+      .header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+      .header('content-disposition', `attachment; filename="productos-${day}.xlsx"`)
+      .send(await buildProductsExport(categories, products))
   })
 }

@@ -1,13 +1,16 @@
-import { useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent } from 'react'
 import {
-  adjustStock, editProduct, loadProduct, notifyProductsChanged,
+  adjustStock, editProduct, listProducts, loadProduct, notifyProductsChanged,
   type Producto, type ProductoInput, type Tipo,
 } from '../api/products'
+import { ApiError } from '../api/client'
 import { useCategories } from '../hooks/useCategories'
 import { useProductSuggestions } from '../hooks/useProductSuggestions'
 import { errorMessage, formErrorsFrom, withoutKey } from '../utils/apiErrors'
+import { parseMoneyText } from '../utils/format'
+import { IconoCandado } from './Iconos'
 import Modal from './Modal'
-import SuggestionList from './SuggestionList'
+import SuggestionList, { type SuggestionKeys } from './SuggestionList'
 
 interface Props {
   /** Si viene, el formulario edita ese producto; si no, es una carga nueva. */
@@ -19,6 +22,23 @@ const EMPTY_FORM: ProductoInput = {
   nombre: '', marca: '', categoria: '', tipo: 'unitario', descripcion: '', precio: '', precio_100g: '', precio_250g: '',
   precio_costo: '', cantidad: '', distribuidor: '', es_oferta: false,
 }
+
+/** Mismo tope que acepta el backend en `PATCH /products/:codigo/stock`. */
+const MAX_STOCK = 1_000_000
+/**
+ * Tope del listado al consultar el stock actual. `q` busca en el nombre y en el comienzo del código, así que no hay
+ * garantía de que el código exacto entre en los primeros 200; si no aparece, el stock queda bloqueado con un aviso.
+ */
+const STOCK_LOOKUP_LIMIT = 200
+
+/** Mensajes para los datos obligatorios que faltan (`precio` depende del tipo y se resuelve aparte). */
+const MISSING_MESSAGES: Record<string, string> = {
+  nombre: 'Escribí el nombre del producto.', marca: 'Escribí la marca.', categoria: 'Elegí una categoría.', tipo: 'Elegí el tipo.',
+  precio_100g: 'Escribí el precio por 100 gr.', precio_250g: 'Escribí el precio desde 250 gr.', cantidad: 'Escribí la cantidad ingresada.',
+}
+
+/** Para comparar el formulario con lo ya guardado: los textos, sin espacios de los bordes. */
+const comparable = (value: unknown) => (typeof value === 'string' ? value.trim() : value)
 
 const asText = (n: number | null | undefined) => (n === null || n === undefined ? '' : String(n))
 
@@ -32,18 +52,31 @@ function formFromProduct(p: Producto): ProductoInput {
 
 /**
  * El tipo (unitario / pesable) se elige aparte y se combina con cualquier categoría. Precio: unitario → por unidad;
- * pesable de Fiambres → por 100 gr y 250 gr; pesable de cualquier otra categoría → por kilo.
+ * pesable de Fiambres → por 100 gr (común y llevando 250 gr o más); pesable de cualquier otra categoría → por kilo.
  * Se puede agregar una categoría nueva desde el mismo formulario.
  *
  * Formulario de producto, en tres modos:
  *  - carga nueva (sin `producto`): crea un producto;
  *  - carga sobre un existente (se elige uno del autocompletado): actualiza sus datos y suma stock;
- *  - edición (`producto`): cambia los datos del catálogo y, en pesables, el stock disponible.
+ *  - edición (`producto`): cambia los datos del catálogo y, si se desbloquea el campo, el stock disponible.
  */
 export default function ProductFormModal({ producto, onClose }: Props) {
   const isEditing = !!producto
   const [form, setForm] = useState<ProductoInput>(producto ? formFromProduct(producto) : EMPTY_FORM)
-  const [pesableStock, setPesableStock] = useState(producto ? String(producto.stock) : '')
+  // Lo último cargado o guardado: si el formulario difiere, se pregunta antes de cerrar.
+  const [baseline, setBaseline] = useState(form)
+  const [confirmingClose, setConfirmingClose] = useState(false)
+  const [stockValue, setStockValue] = useState(producto ? String(producto.stock) : '')
+  // El stock arranca bloqueado en cada apertura para evitar cambios por error.
+  const [stockLocked, setStockLocked] = useState(true)
+  // Stock vigente en el servidor: se vuelve a consultar al desbloquear y es la base de comparación.
+  const [baseStock, setBaseStock] = useState(producto?.stock ?? 0)
+  const [checkingStock, setCheckingStock] = useState(false)
+  const stockRef = useRef<HTMLInputElement>(null)
+  const lockButtonRef = useRef<HTMLButtonElement>(null)
+  // Número de la consulta de stock vigente: descarta respuestas que llegan con el modal ya cerrado.
+  const stockRequest = useRef(0)
+  useEffect(() => () => { stockRequest.current += 1 }, [])
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({})
   const [generalError, setGeneralError] = useState('')
   const [success, setSuccess] = useState('')
@@ -51,6 +84,15 @@ export default function ProductFormModal({ producto, onClose }: Props) {
   // Producto existente elegido del autocompletado: la carga suma stock a ese código.
   const [existing, setExisting] = useState<Producto | null>(null)
   const { suggestions, clear: clearSuggestions } = useProductSuggestions(form.nombre, !isEditing && !existing)
+  const suggestionKeys = useRef<SuggestionKeys>(null)
+  const [activeSuggestion, setActiveSuggestion] = useState<string>()
+  const [suggestionListId, setSuggestionListId] = useState<string>()
+  /** Base de los ids que enlazan cada campo con su rótulo, ayuda y error. */
+  const uid = useId()
+  const formRef = useRef<HTMLFormElement>(null)
+  const nameRef = useRef<HTMLInputElement>(null)
+  // Se enciende cuando un envío deja errores de campo: hay que llevar el foco al primero.
+  const focusInvalid = useRef(false)
   const { categorias, loadError: categoriesFailed, add: addCategory } = useCategories()
   // Alta de categoría nueva: `null` = cerrado; texto = nombre que se está escribiendo.
   const [newCategory, setNewCategory] = useState<string | null>(null)
@@ -58,8 +100,36 @@ export default function ProductFormModal({ producto, onClose }: Props) {
   const [addingCategory, setAddingCategory] = useState(false)
   const selectedCategory = categorias.find((c) => c.nombre === form.categoria)
   const isWeighable = form.tipo === 'pesable'
-  /** Pesable de una categoría por tramos (Fiambres): precio por 100 gr y 250 gr. */
+  /** Pesable de una categoría por tramos (Fiambres): precio por 100 gr, común y llevando 250 gr o más. */
   const usesTiers = isWeighable && selectedCategory?.tramos === true
+  const price100 = parseMoneyText(String(form.precio_100g ?? ''))
+  const price250 = parseMoneyText(String(form.precio_250g ?? ''))
+  // Aviso no bloqueante: el precio "llevando 250 gr o más" se espera igual o menor que el común.
+  const tierPriceHigher = usesTiers && price100 !== null && price250 !== null && price250 > price100
+
+  const hasChanges = (Object.keys(EMPTY_FORM) as (keyof ProductoInput)[]).some((key) => comparable(form[key]) !== comparable(baseline[key]))
+    || (!stockLocked && stockValue.trim() !== String(baseStock))
+    || (newCategory !== null && newCategory.trim() !== '')
+
+  /** Cierre pedido por la persona (Escape, ×, clic afuera o el botón): no descarta sin preguntar. Mientras guarda lo frena `bloqueado`. */
+  function requestClose() {
+    if (hasChanges) setConfirmingClose(true)
+    else onClose()
+  }
+
+  /** Deja el formulario con esos datos y sin cambios pendientes. */
+  function resetForm(next: ProductoInput) {
+    setForm(next)
+    setBaseline(next)
+  }
+
+  useEffect(() => {
+    if (!focusInvalid.current) return
+    focusInvalid.current = false
+    formRef.current?.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus()
+  }, [fieldErrors])
+
+  const focusCategory = () => document.getElementById(`${uid}-categoria`)?.focus()
 
   function setField<K extends keyof ProductoInput>(key: K, value: ProductoInput[K]) {
     setForm((prev) => ({ ...prev, [key]: value }))
@@ -70,12 +140,29 @@ export default function ProductFormModal({ producto, onClose }: Props) {
   function pickExisting(p: Producto) {
     setExisting(p)
     clearSuggestions()
-    setForm(formFromProduct(p))
+    resetForm(formFromProduct(p))
     setFieldErrors({})
+  }
+
+  /** Solo en carga: ↑/↓/Enter manejan las sugerencias; Enter sin una resaltada pasa a "Marca" sin enviar. */
+  function onNameKeyDown(e: KeyboardEvent<HTMLInputElement>) {
+    if (isEditing || e.nativeEvent.isComposing || suggestionKeys.current?.handleKey(e)) return
+    if (e.key !== 'Enter') return
+    e.preventDefault()
+    const marca = e.currentTarget.form?.elements.namedItem('marca')
+    if (marca instanceof HTMLInputElement) marca.focus()
   }
 
   function showError(e: unknown) {
     const { byField, general } = formErrorsFrom(e)
+    if (e instanceof ApiError) {
+      for (const field of Object.keys(byField)) {
+        if (e.details.find((d) => d.field === field)?.code !== 'MISSING') continue
+        const message = field === 'precio' ? `Escribí el precio ${isWeighable ? 'por kilo' : 'de venta'}.` : MISSING_MESSAGES[field]
+        if (message) byField[field] = message
+      }
+    }
+    focusInvalid.current = Object.keys(byField).length > 0
     setFieldErrors(byField)
     setGeneralError(general)
   }
@@ -87,23 +174,66 @@ export default function ProductFormModal({ producto, onClose }: Props) {
       const created = await addCategory((newCategory ?? '').trim())
       setField('categoria', created.nombre)
       setNewCategory(null)
+      focusCategory()
     } catch (e) {
       setNewCategoryError(errorMessage(e, 'No se pudo crear la categoría.'))
     } finally { setAddingCategory(false) }
   }
 
-  /** Guarda los cambios de un producto existente (y el stock si es pesable y cambió). */
+  /**
+   * Antes de desbloquear consulta el stock actual (puede haber cambiado desde que se abrió la lista);
+   * al volver a bloquear se descarta lo escrito.
+   */
+  async function toggleStockLock(original: Producto) {
+    setFieldErrors((prev) => withoutKey(prev, 'stock'))
+    if (!stockLocked) {
+      setStockValue(String(baseStock))
+      setStockLocked(true)
+      return
+    }
+    if (checkingStock) return
+    const request = ++stockRequest.current
+    setCheckingStock(true)
+    try {
+      const { items } = await listProducts({ q: original.codigo, limit: STOCK_LOOKUP_LIMIT })
+      const current = items.find((p) => p.codigo === original.codigo)
+      if (request !== stockRequest.current) return
+      if (!current) throw new Error('producto no encontrado')
+      setBaseStock(current.stock)
+      setStockValue(String(current.stock))
+      setStockLocked(false)
+      // Solo si la persona no se fue a otro campo mientras se consultaba.
+      if (document.activeElement === document.body || document.activeElement === lockButtonRef.current) stockRef.current?.focus()
+    } catch {
+      if (request === stockRequest.current) {
+        setFieldErrors((prev) => ({ ...prev, stock: 'No se pudo consultar el stock actual. Volvé a intentar.' }))
+      }
+    } finally {
+      if (request === stockRequest.current) setCheckingStock(false)
+    }
+  }
+
+  /** Guarda los cambios de un producto existente (y el stock si se desbloqueó y cambió). */
   async function saveEdit(original: Producto) {
+    // Se valida antes de guardar nada, para no dejar el producto a medio actualizar.
+    const stockText = stockValue.trim()
+    const newStock = Number(stockText)
+    if (!stockLocked && (!/^\d+$/.test(stockText) || newStock > MAX_STOCK)) {
+      focusInvalid.current = true
+      setFieldErrors({ stock: 'Ingresá un número entero entre 0 y 1.000.000, sin puntos ni comas.' })
+      return
+    }
     await editProduct(original.codigo, {
       nombre: form.nombre, marca: form.marca, categoria: form.categoria, tipo: form.tipo, descripcion: form.descripcion?.trim() ? form.descripcion : null,
       precio_costo: form.precio_costo, es_oferta: form.es_oferta,
       ...(usesTiers ? { precio_100g: form.precio_100g, precio_250g: form.precio_250g } : { precio: form.precio }),
     })
-    const newStock = Number(pesableStock)
-    if (original.tipo === 'pesable' && isWeighable && pesableStock !== '' && newStock !== original.stock) {
-      await adjustStock(original.codigo, newStock)
+    setBaseline(form) // el catálogo ya quedó guardado, aunque después falle el stock
+    try {
+      if (!stockLocked && newStock !== baseStock) await adjustStock(original.codigo, newStock)
+    } finally {
+      notifyProductsChanged() // los datos ya se guardaron, aunque falle el ajuste
     }
-    notifyProductsChanged()
     onClose()
   }
 
@@ -119,8 +249,9 @@ export default function ProductFormModal({ producto, onClose }: Props) {
         ? `Producto cargado correctamente (código ${result.codigo}, stock ${result.stock}).`
         : `Stock actualizado correctamente (código ${result.codigo}, stock ${result.stock}).`,
     )
-    setForm(EMPTY_FORM)
+    resetForm(EMPTY_FORM)
     setExisting(null)
+    nameRef.current?.focus()
   }
 
   async function onSubmit(ev: FormEvent) {
@@ -136,144 +267,209 @@ export default function ProductFormModal({ producto, onClose }: Props) {
     }
   }
 
-  const textField = (key: keyof ProductoInput, label: string, extra: { inputMode?: 'decimal' | 'numeric' } = {}) => (
-    <label className={fieldErrors[key] ? 'campo con-error' : 'campo'}>
-      {label}
-      <input
-        name={key}
-        value={String(form[key] ?? '')}
-        onChange={(e) => setField(key, e.target.value as never)}
-        inputMode={extra.inputMode}
-        autoComplete="off"
-        aria-invalid={!!fieldErrors[key]}
-      />
-      {fieldErrors[key] && <span className="error">{fieldErrors[key]}</span>}
-    </label>
-  )
+  /** Atributos que enlazan un control con su error (y, si tiene, con su ayuda). */
+  const controlProps = (key: string, helpId?: string) => ({
+    id: `${uid}-${key}`,
+    'aria-invalid': !!fieldErrors[key],
+    'aria-describedby': [helpId, fieldErrors[key] ? `${uid}-${key}-error` : undefined].filter(Boolean).join(' ') || undefined,
+  })
+  const errorText = (key: string) => fieldErrors[key] && <span className="error" id={`${uid}-${key}-error`}>{fieldErrors[key]}</span>
+  const fieldClass = (key: string) => (fieldErrors[key] ? 'campo con-error' : 'campo')
+
+  const textField = (key: keyof ProductoInput, label: string, extra: { inputMode?: 'decimal' | 'numeric' | 'text'; help?: string } = {}) => {
+    const helpId = extra.help ? `${uid}-${key}-ayuda` : undefined
+    return (
+      <div className={fieldClass(key)}>
+        <label htmlFor={`${uid}-${key}`}>{label}</label>
+        <input
+          {...controlProps(key, helpId)}
+          name={key}
+          value={String(form[key] ?? '')}
+          onChange={(e) => setField(key, e.target.value as never)}
+          inputMode={extra.inputMode}
+          autoComplete="off"
+        />
+        {extra.help && <span className="ayuda" id={helpId}>{extra.help}</span>}
+        {errorText(key)}
+      </div>
+    )
+  }
 
   const title = producto ? `Editar producto ${producto.codigo}` : 'Añadir un nuevo producto'
-  const showsStockField = isEditing && producto.tipo === 'pesable' && isWeighable
 
   return (
-    <Modal titulo={title} onClose={onClose}>
-      <form className="form" onSubmit={onSubmit} noValidate>
-        {existing && (
-          <div className="aviso">
-            Sumando stock al producto <strong>{existing.codigo}</strong> (stock actual: {existing.stock}).{' '}
-            <button type="button" className="link" onClick={() => { setExisting(null); setForm(EMPTY_FORM) }}>Cargar como nuevo</button>
+    <>
+      <Modal titulo={title} onClose={requestClose} bloqueado={submitting}>
+        <form className="form" ref={formRef} onSubmit={onSubmit} noValidate>
+          {/* Las regiones `status` existen vacías para que el lector de pantalla anuncie el texto cuando aparece. */}
+          <div className="aviso" role="status">
+            {existing && (
+              <>
+                Sumando stock al producto <strong>{existing.codigo}</strong> (stock actual: {existing.stock}).{' '}
+                <button type="button" className="link" onClick={() => { setExisting(null); resetForm(EMPTY_FORM); nameRef.current?.focus() }}>Cargar como nuevo</button>
+              </>
+            )}
           </div>
-        )}
 
-        <div className="campo-wrap">
-          <label className={fieldErrors.nombre ? 'campo con-error' : 'campo'}>
-            Nombre del producto
-            <input
-              name="nombre" value={form.nombre} autoComplete="off" aria-invalid={!!fieldErrors.nombre}
-              onChange={(e) => { setField('nombre', e.target.value); if (existing) setExisting(null) }}
-            />
-            {fieldErrors.nombre && <span className="error">{fieldErrors.nombre}</span>}
-          </label>
-          <SuggestionList items={suggestions} onPick={pickExisting} detail={(p) => `${p.codigo} · stock ${p.stock}`} />
-        </div>
-
-        <div className="fila">
-          {textField('marca', 'Marca')}
-          {!isEditing && textField('distribuidor', 'Distribuidor')}
-        </div>
-
-        <label className={fieldErrors.categoria ? 'campo con-error' : 'campo'}>
-          Categoría
-          <select
-            name="categoria" value={form.categoria} aria-invalid={!!fieldErrors.categoria}
-            onChange={(e) => setField('categoria', e.target.value)}
-          >
-            <option value="">Elegí una categoría</option>
-            {categorias.map((c) => <option key={c.id} value={c.nombre}>{c.nombre}</option>)}
-          </select>
-          {fieldErrors.categoria && <span className="error">{fieldErrors.categoria}</span>}
-          {categoriesFailed && <span className="error">No se pudieron cargar las categorías. Cerrá y volvé a abrir el formulario.</span>}
-        </label>
-
-        {newCategory === null ? (
-          <button type="button" className="link alta-categoria" onClick={() => { setNewCategory(''); setNewCategoryError('') }}>
-            + Nueva categoría
-          </button>
-        ) : (
-          <div className="alta-categoria-form">
-            <label className={newCategoryError ? 'campo con-error' : 'campo'}>
-              Nombre de la nueva categoría
+          <div className="campo-wrap">
+            <div className={fieldClass('nombre')}>
+              <label htmlFor={`${uid}-nombre`}>Nombre del producto</label>
               <input
-                value={newCategory} maxLength={40} autoComplete="off" autoFocus
-                onChange={(e) => { setNewCategory(e.target.value); setNewCategoryError('') }}
-                onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void submitNewCategory() } }}
+                {...controlProps('nombre')}
+                ref={nameRef} name="nombre" value={form.nombre} autoComplete="off" autoFocus={!isEditing}
+                onChange={(e) => { setField('nombre', e.target.value); if (existing) setExisting(null) }}
+                onKeyDown={onNameKeyDown}
+                {...(!isEditing && {
+                  role: 'combobox', 'aria-autocomplete': 'list' as const, 'aria-expanded': !!suggestionListId,
+                  'aria-controls': suggestionListId, 'aria-activedescendant': activeSuggestion,
+                })}
               />
-              {newCategoryError && <span className="error">{newCategoryError}</span>}
-            </label>
+              {errorText('nombre')}
+            </div>
+            <SuggestionList
+              items={suggestions} onPick={pickExisting} detail={(p) => `${p.codigo} · stock ${p.stock}`}
+              keysRef={suggestionKeys} onActiveChange={setActiveSuggestion} onListChange={setSuggestionListId}
+            />
+          </div>
+
+          {isEditing ? textField('marca', 'Marca') : (
+            <div className="fila">
+              {textField('marca', 'Marca')}
+              {textField('distribuidor', 'Distribuidor')}
+            </div>
+          )}
+
+          <div className={fieldClass('categoria')}>
+            <label htmlFor={`${uid}-categoria`}>Categoría</label>
+            <select
+              {...controlProps('categoria', categoriesFailed ? `${uid}-categoria-carga` : undefined)}
+              name="categoria" value={form.categoria}
+              onChange={(e) => setField('categoria', e.target.value)}
+            >
+              <option value="">Elegí una categoría</option>
+              {categorias.map((c) => <option key={c.id} value={c.nombre}>{c.nombre}</option>)}
+            </select>
+            {errorText('categoria')}
+            {categoriesFailed && <span className="error" id={`${uid}-categoria-carga`}>No se pudieron cargar las categorías. Cerrá y volvé a abrir el formulario.</span>}
+          </div>
+
+          {newCategory === null ? (
+            <button type="button" className="link alta-categoria" onClick={() => { setNewCategory(''); setNewCategoryError('') }}>
+              + Nueva categoría
+            </button>
+          ) : (
+            <div className="alta-categoria-form">
+              <div className={newCategoryError ? 'campo con-error' : 'campo'}>
+                <label htmlFor={`${uid}-nueva`}>Nombre de la nueva categoría</label>
+                <input
+                  id={`${uid}-nueva`} aria-invalid={!!newCategoryError} aria-describedby={newCategoryError ? `${uid}-nueva-error` : undefined}
+                  value={newCategory} maxLength={40} autoComplete="off" autoFocus
+                  onChange={(e) => { setNewCategory(e.target.value); setNewCategoryError('') }}
+                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void submitNewCategory() } }}
+                />
+                {newCategoryError && <span className="error" id={`${uid}-nueva-error`}>{newCategoryError}</span>}
+              </div>
+              <div className="acciones">
+                <button type="button" className="btn secundario" onClick={() => { setNewCategory(null); focusCategory() }}>Cancelar</button>
+                <button type="button" className="btn" disabled={addingCategory || newCategory.trim() === ''} onClick={() => void submitNewCategory()}>
+                  {addingCategory ? 'Creando…' : 'Crear categoría'}
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className={fieldClass('tipo')}>
+            <label htmlFor={`${uid}-tipo`}>Tipo</label>
+            <select {...controlProps('tipo')} name="tipo" value={form.tipo} onChange={(e) => setField('tipo', e.target.value as Tipo)}>
+              <option value="unitario">Unitario (se vende por unidad)</option>
+              <option value="pesable">Pesable (se vende por peso)</option>
+            </select>
+            {errorText('tipo')}
+          </div>
+
+          <div className={fieldClass('descripcion')}>
+            <label htmlFor={`${uid}-descripcion`}>Descripción (opcional)</label>
+            <textarea
+              {...controlProps('descripcion')}
+              name="descripcion" rows={2} maxLength={500} value={form.descripcion ?? ''}
+              onChange={(e) => setField('descripcion', e.target.value)}
+            />
+            {errorText('descripcion')}
+          </div>
+
+          {!selectedCategory ? (
+            <p className="apagado">Elegí una categoría para cargar el precio de venta.</p>
+          ) : usesTiers ? (
+            <>
+              <div className="fila">
+                {textField('precio_100g', 'Precio de venta por 100 gr', { inputMode: 'decimal' })}
+                {textField('precio_250g', 'Precio por 100 gr (desde 250 gr)', { inputMode: 'decimal' })}
+              </div>
+              <div className="aviso" role="status">
+                {tierPriceHigher && 'El precio llevando 250 gr o más es mayor que el común. Revisá que los dos sean por 100 gr.'}
+              </div>
+            </>
+          ) : (
+            textField('precio', isWeighable ? 'Precio de venta por kilo' : 'Precio de venta', { inputMode: 'decimal' })
+          )}
+
+          <div className="fila">
+            {textField('precio_costo', 'Precio del costo (opcional)', { inputMode: 'text', help: 'Vacío: no se informa. Un guion (-): sin costo.' })}
+            {producto
+              ? (
+                <div className={fieldClass('stock')}>
+                  <label htmlFor="stock-disponible">Stock disponible</label>
+                  <div className="campo-candado">
+                    <input
+                      id="stock-disponible" name="stock" ref={stockRef} value={stockValue} readOnly={stockLocked}
+                      inputMode="numeric" autoComplete="off" aria-invalid={!!fieldErrors.stock}
+                      aria-describedby={fieldErrors.stock ? `${uid}-stock-error` : undefined}
+                      onChange={(e) => { setStockValue(e.target.value); setFieldErrors((prev) => withoutKey(prev, 'stock')) }}
+                    />
+                    <button
+                      ref={lockButtonRef} type="button" className="candado" onClick={() => void toggleStockLock(producto)}
+                      disabled={checkingStock} aria-busy={checkingStock}
+                      aria-label={stockLocked ? 'Desbloquear stock' : 'Bloquear stock'}
+                      title={stockLocked ? 'Desbloquear para editar el stock' : 'Bloquear y volver al stock original'}
+                    >
+                      <IconoCandado abierto={!stockLocked} />
+                    </button>
+                  </div>
+                  {errorText('stock')}
+                </div>
+              )
+              : textField('cantidad', 'Cantidad ingresada', { inputMode: 'numeric' })}
+          </div>
+
+          <label className="check">
+            <input type="checkbox" checked={form.es_oferta} onChange={(e) => setField('es_oferta', e.target.checked)} />
+            Es una oferta
+          </label>
+
+          <div className="modal-pie">
+            {generalError && <div className="error" role="alert">{generalError}</div>}
+            <div className="exito" role="status">{success}</div>
+
             <div className="acciones">
-              <button type="button" className="btn secundario" onClick={() => setNewCategory(null)}>Cancelar</button>
-              <button type="button" className="btn" disabled={addingCategory || newCategory.trim() === ''} onClick={() => void submitNewCategory()}>
-                {addingCategory ? 'Creando…' : 'Crear categoría'}
+              <button type="button" className="btn secundario" onClick={requestClose} disabled={submitting}>{isEditing ? 'Cancelar' : 'Cerrar'}</button>
+              <button type="submit" className="btn" disabled={submitting}>
+                {submitting ? 'Guardando…' : isEditing ? 'Guardar cambios' : existing ? 'Sumar stock' : 'Guardar producto'}
               </button>
             </div>
           </div>
-        )}
-
-        <label className={fieldErrors.tipo ? 'campo con-error' : 'campo'}>
-          Tipo
-          <select name="tipo" value={form.tipo} aria-invalid={!!fieldErrors.tipo} onChange={(e) => setField('tipo', e.target.value as Tipo)}>
-            <option value="unitario">Unitario (se vende por unidad)</option>
-            <option value="pesable">Pesable (se vende por peso)</option>
-          </select>
-          {fieldErrors.tipo && <span className="error">{fieldErrors.tipo}</span>}
-        </label>
-
-        <label className={fieldErrors.descripcion ? 'campo con-error' : 'campo'}>
-          Descripción (opcional)
-          <textarea
-            name="descripcion" rows={2} maxLength={500} value={form.descripcion ?? ''} aria-invalid={!!fieldErrors.descripcion}
-            onChange={(e) => setField('descripcion', e.target.value)}
-          />
-          {fieldErrors.descripcion && <span className="error">{fieldErrors.descripcion}</span>}
-        </label>
-
-        {!selectedCategory ? (
-          <p className="apagado">Elegí una categoría para cargar el precio de venta.</p>
-        ) : usesTiers ? (
-          <div className="fila">
-            {textField('precio_100g', 'Precio de venta por 100 gr', { inputMode: 'decimal' })}
-            {textField('precio_250g', 'Precio de venta por 250 gr', { inputMode: 'decimal' })}
+        </form>
+      </Modal>
+      {confirmingClose && (
+        <Modal titulo="¿Cerrar sin guardar?" onClose={() => setConfirmingClose(false)} ancho={440}>
+          <div className="form">
+            <p>Los datos que cargaste se van a perder.</p>
+            <div className="acciones">
+              <button type="button" className="btn secundario" autoFocus onClick={() => setConfirmingClose(false)}>Seguir editando</button>
+              <button type="button" className="btn peligro" onClick={onClose}>Cerrar sin guardar</button>
+            </div>
           </div>
-        ) : (
-          textField('precio', isWeighable ? 'Precio de venta por kilo' : 'Precio de venta', { inputMode: 'decimal' })
-        )}
-
-        <div className="fila">
-          {textField('precio_costo', 'Precio del costo', { inputMode: 'decimal' })}
-          {isEditing
-            ? showsStockField && (
-              <label className="campo">
-                Stock disponible
-                <input value={pesableStock} inputMode="numeric" onChange={(e) => setPesableStock(e.target.value)} />
-              </label>
-            )
-            : textField('cantidad', 'Cantidad ingresada', { inputMode: 'numeric' })}
-        </div>
-
-        <label className="check">
-          <input type="checkbox" checked={form.es_oferta} onChange={(e) => setField('es_oferta', e.target.checked)} />
-          Es una oferta
-        </label>
-
-        {generalError && <div className="error" role="alert">{generalError}</div>}
-        {success && <div className="exito" role="status">{success}</div>}
-
-        <div className="acciones">
-          <button type="button" className="btn secundario" onClick={onClose}>{isEditing ? 'Cancelar' : 'Cerrar'}</button>
-          <button type="submit" className="btn" disabled={submitting}>
-            {submitting ? 'Guardando…' : isEditing ? 'Guardar cambios' : existing ? 'Sumar stock' : 'Guardar producto'}
-          </button>
-        </div>
-      </form>
-    </Modal>
+        </Modal>
+      )}
+    </>
   )
 }

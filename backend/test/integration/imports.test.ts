@@ -200,7 +200,7 @@ describe('importación masiva', () => {
       expect(Number((await product('A1')).price_unit)).toBe(1200)
       expect(await product('A2')).toMatchObject({ stock: 3, is_offer: true, kind: 'unitario' })
       expect(await product('B1')).toMatchObject({ stock: 0, last_entry_at: null, kind: 'pesable' })
-      expect(Number((await product('B2')).price_250g)).toBe(1900)
+      expect(Number((await product('B2')).price_250g)).toBe(760)
 
       const e = (await db.query(`SELECT p.code, e.delta, e.source, e.import_batch_id FROM stock_entries e JOIN products p ON p.id=e.product_id ORDER BY p.code`)).rows
       expect(e.map((x) => [x.code, x.delta, x.source])).toEqual([['A1', 5, 'import'], ['A2', 3, 'import'], ['B2', 4, 'import']])
@@ -414,6 +414,12 @@ describe('importación masiva', () => {
       expect(await product('A1')).toMatchObject({ category_id: 5, description: 'Gaseosa 2 L', kind: 'unitario' })
       expect(await product('B1')).toMatchObject({ category_id: 1, description: 'Jamón cocido natural', kind: 'pesable' })
       expect(await product('A2')).toMatchObject({ category_id: 6, description: null })
+    })
+
+    it('una planilla sin la columna "costo" ya NO se rechaza', async () => {
+      const res = await dry([['nombre', 'marca', 'categoria', 'tipo', 'precio', 'precio_100g', 'precio_250g', 'cantidad'], ['X', 'M', 'Lacteos', 'Unitario', 1, null, null, 1]])
+      expect(res.statusCode).toBe(200)
+      expect(res.json()).toMatchObject({ canContinue: true, errors: [] })
     })
 
     it('una planilla vieja (con "tipo" y sin "categoria") se rechaza pidiendo la columna categoria', async () => {
