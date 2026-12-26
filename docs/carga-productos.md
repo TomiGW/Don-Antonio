@@ -47,7 +47,7 @@ Se busca un endpoint POST en el cual se cargue las caracteristicas indicadas del
   * Precio de venta (por unidad o peso segun corresponda) (Numerico Flotante)
   * Pesable o unitario (Solo esas 2 opciones)
 
-Campo opcional: Precio del costo (Numerico flotante >= 0). Si se deja vacio no se informa (producto nuevo: queda sin costo; producto existente: conserva el costo actual). Un guion "-" deja el producto sin costo (en un existente lo borra). En la carga masiva la columna costo sigue en la plantilla pero puede venir vacia o faltar.
+Campo opcional: Precio del costo (Numerico flotante >= 0). En los unitarios es por unidad; en los pesables es el costo de la pieza completa. El peso de la pieza, la merma y los porcentajes de ganancia no van en la planilla: al importar se conservan. Si se deja vacio no se informa (producto nuevo: queda sin costo; producto existente: conserva el costo actual). Un guion "-" deja el producto sin costo (en un existente lo borra). En la carga masiva la columna costo sigue en la plantilla pero puede venir vacia o faltar.
 
 Dicho endpoint debe responder con un 200 OK y devolver el codigo identificador del producto
 
