@@ -3,11 +3,12 @@
  * o los comandos TSPL para la impresora. Detalle de la etiqueta: `docs/etiquetas.md`.
  */
 import type { Db } from '../../db/db.js'
-import { AppError, invalidField, missingField, notFound, unprocessable } from '../../errors.js'
+import { invalidField, missingField, notFound, unprocessable } from '../../errors.js'
 import { MAX_WEIGHT_G, MIN_WEIGHT_G, calcLabelPrice, centsToNumber, type LabelPrice } from '../../domain/labelPrice.js'
 import { buildLabelTspl, renderLabelSvg, type LabelData } from '../../printing/tspl.js'
-import { PrinterError, type Printer } from '../../printing/printer.js'
+import type { Printer } from '../../printing/printer.js'
 import { audit } from '../common/audit.js'
+import { sendToPrinter } from '../common/print.js'
 import * as productsRepo from '../products/repo.js'
 import type { ProductRow } from '../products/repo.js'
 
@@ -74,12 +75,8 @@ export async function printLabel(
 ) {
   const product = await findProduct(db, req)
   const { pesoG, price } = priceFor(product, req)
-  try {
-    await printer.print(buildLabelTspl(labelData(product, pesoG, price, now)))
-  } catch (e) {
-    log.error({ err: e instanceof PrinterError ? e.message : e }, 'falló la impresión de la etiqueta')
-    throw new AppError(502, 'PRINTER_ERROR', 'No se pudo imprimir la etiqueta. Revisá que la impresora esté encendida y conectada.')
-  }
+  await sendToPrinter(printer, buildLabelTspl(labelData(product, pesoG, price, now)), log, 'falló la impresión de la etiqueta',
+    'No se pudo imprimir la etiqueta. Revisá que la impresora esté encendida y conectada.')
   await audit(db, actor, 'label.print', { codigo: product.code, peso_g: pesoG ?? null, total: centsToNumber(price.totalCents) })
   return { codigo: product.code, nombre: product.name, peso_g: pesoG ?? null, ...pricesDto(price), impreso: true as const }
 }

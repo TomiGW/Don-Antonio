@@ -25,6 +25,9 @@ La etiqueta mide **54 × 43 mm** (432 × 344 puntos a 203 dpi). Este archivo tie
 - Formato: `formatMoney` (`$ 1.234,50`), `formatWeight` (`750 g` / `1,5 kg`), `formatDateTime` (hora de Buenos Aires), `wrapName` (parte el nombre en 2 líneas con `...`).
 - Para ajustar posiciones o tamaños: constantes `LEFT`, `NAME_COLS`, `MARGIN_MIN`, `MAX_EXTRA_GAP` y las separaciones dentro de `layoutLabel`.
 
+## `printing/receipt.ts` — comprobante de venta
+`layoutReceipt` arma la lista de textos y separadores (alto según la venta); `buildReceiptTspl` y `renderReceiptSvg` la usan, con los helpers `textCommand`, `svgText` y `svgPage` de `tspl.ts`. Lo llama `modules/sales/service.ts` (`previewReceipt`, `printReceipt`); el envío a la impresora con su 502 está en `modules/common/print.ts` (`sendToPrinter`), igual que en las etiquetas.
+
 ## `printing/printer.ts` — enviar a la impresora
 Interfaz `Printer { print(Buffer) }` con tres implementaciones, elegidas por `createPrinter(config)` según `PRINTER_DRIVER`:
 | Clase | Uso |

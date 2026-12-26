@@ -39,7 +39,7 @@ El driver `windows` envía los bytes en modo RAW al spooler (`winspool.drv` vía
 
 ## Pendiente
 - Ajustar posiciones/tamaños de fuente al probar con la impresora real (constantes en `backend/src/printing/tspl.ts`).
-- Ventas y facturas (también se imprimirán por esta impresora; `Printer` está pensado para reutilizarse).
+- Facturación fiscal (ARCA). El comprobante actual es interno y no válido como factura.
 
 ## Vista previa
 El pop up muestra la etiqueta apenas se elige un producto (unitario) o se indica un peso válido (pesable). `POST /labels/preview` devuelve además `svg`:
@@ -48,3 +48,10 @@ un SVG de 54 × 43 mm armado al vuelo con **el mismo layout** que la impresión 
 - Es **aproximada**: cada texto se ajusta al ancho de la fuente interna de la impresora, pero el trazo real lo hace la impresora. Conviene comparar una etiqueta impresa contra la pantalla al calibrar.
 - Pesable sin peso → `svg: null` (el pop up pide el peso).
 - El texto del SVG se escapa como XML (un nombre con `<script>` no inyecta nada).
+
+## Comprobante de venta
+La misma impresora imprime el comprobante interno de cada venta (**no es una factura fiscal**), con **otro rollo**: térmico continuo de 80 mm (72 mm imprimibles). Antes de imprimir hay que cambiar el rollo; el sistema lo avisa en ambos pop ups.
+
+- Layout único para TSPL y vista previa en `backend/src/printing/receipt.ts` (`layoutReceipt`); área útil `x` de 16 a 544 puntos.
+- El alto se calcula según la venta: `SIZE 72 mm,<alto> mm` · `GAP 0 mm,0 mm` · `SPEED 5` · `DENSITY 7` · `DIRECTION 1,0` · `REFERENCE 0,0` · `SET TEAR ON` · `CODEPAGE 1252`.
+- Endpoints: [`api.md`](api.md#ventas-sales).

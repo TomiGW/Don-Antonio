@@ -146,7 +146,7 @@ Secuencias: product_code_seq → 'P-000123' · sale_code_seq → 'V-000123'
 
 **`import_batches`** — `id` uuid (= `batchId`), `status` (`pending→committed|cancelled|expired`), `file_sha256`, `payload` jsonb (filas ya validadas; el commit **no relee el archivo**), `report` jsonb, `expires_at` (30 min), `created_at` (se purgan no confirmados a los 7 días).
 
-**`audit_log`** — `id`, `at`, `actor`, `action`, `detail` jsonb. Acciones: `product.create`, `product.stock_add`, `product.edit`, `product.stock_adjust`, `product.whole_unit_sold` (histórico), `product.delete`, `category.create`, `sale.create`, `sale.delete`, `import.dry_run`, `import.commit`, `import.cancel`, `label.print`.
+**`audit_log`** — `id`, `at`, `actor`, `action`, `detail` jsonb. Acciones: `product.create`, `product.stock_add`, `product.edit`, `product.stock_adjust`, `product.whole_unit_sold` (histórico), `product.delete`, `category.create`, `sale.create`, `sale.delete`, `import.dry_run`, `import.commit`, `import.cancel`, `label.print`, `receipt.print`.
 
 **`schema_migrations`** — `name`, `applied_at`.
 
@@ -396,7 +396,7 @@ backend/
       imports/{routes,service} · labels/{routes,service} · sales/{routes,service,repo}
       common/audit.ts
     excel/               parse.ts, worker.mjs, zipcheck.ts, template.ts, errors.ts
-    printing/            printer.ts (windows|tcp|none), tspl.ts (layout + TSPL + SVG)
+    printing/            printer.ts (windows|tcp|none), tspl.ts (etiqueta: layout + TSPL + SVG), receipt.ts (comprobante de venta)
     http/schemas.ts      JSON schemas compartidos
   test/                  unit · integration · security · perf · helpers
 frontend/src/
@@ -422,7 +422,7 @@ infra/ (solo en feat/infra)   terraform/ modules/{network,compute,database,basti
 - `Dashboard → sales/stats, sales/export` · `Productos → products(list/delete)` · `Ventas → sales(list/delete)`.
 - `AddMenu → {ProductFormModal, ImportModal, LabelModal}` · `Ventas → SaleFormModal`.
 - `ProductFormModal → products(create/patch/stock), categories` · `ImportModal → imports(template/dry-run/commit/cancel)` · `LabelModal → products/suggest, labels(preview/print)` · `SaleFormModal → products/suggest, labels/preview (precio de pesables), sales(create)`.
-- `products/imports/sales/categories → domain/validation, domain/categories` · `labels, sales → domain/labelPrice` · `imports → domain/classify, excel/*` · `labels → printing/tspl → printing/printer → Windows spooler → SCH-370B`.
+- `products/imports/sales/categories → domain/validation, domain/categories` · `labels, sales → domain/labelPrice` · `imports → domain/classify, excel/*` · `labels → printing/tspl → printing/printer → Windows spooler → SCH-370B` · `sales → printing/receipt → printing/printer`.
 - `products/imports/sales/labels/categories → audit → audit_log`.
 - `products ↔ stock_entries ↔ distributors` · `sales → sale_items → products` (y movimiento `sale` en `stock_entries` para unitarios) · `imports → import_batches`.
 - Eventos de UI (no HTTP): `productos-cambiaron`, `ventas-cambiaron` (window events) conectan modales ↔ listados.

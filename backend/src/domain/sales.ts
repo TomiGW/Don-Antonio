@@ -9,6 +9,8 @@ import { PRODUCT_CODE_RE, invalidMsg, missingMsg, parseMoney, type FieldError } 
 
 export const PAYMENT_METHODS = ['efectivo', 'transferencia', 'debito'] as const
 export type PaymentMethod = typeof PAYMENT_METHODS[number]
+/** Nombre visible de cada forma de pago (Excel y comprobante). */
+export const PAYMENT_LABEL: Record<PaymentMethod, string> = { efectivo: 'Efectivo', transferencia: 'Transferencia', debito: 'Débito' }
 
 export const MAX_SALE_ITEMS = 100
 

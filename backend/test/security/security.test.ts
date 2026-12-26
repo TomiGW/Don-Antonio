@@ -27,6 +27,7 @@ describe('seguridad HTTP', () => {
       ['DELETE', '/api/v1/products', {}], ['POST', '/api/v1/imports/products/dry-run'],
       ['POST', `/api/v1/imports/products/${id}/commit`], ['DELETE', `/api/v1/imports/products/${id}`],
       ['GET', '/api/v1/imports/products/template'], ['GET', '/api/v1/auth/me'],
+      ['GET', '/api/v1/sales/V-000001/receipt'], ['POST', '/api/v1/sales/V-000001/receipt'], ['GET', '/api/v1/sales/x/receipt'],
     ]
     for (const [method, url, payload] of routes) {
       const res = await app.inject({ method: method as any, url, payload: payload as any })

@@ -1,0 +1,3 @@
+/* Comprobante de venta: botones de la fila del historial y vista previa del pop up (sobre `.etiqueta-preview`). */
+.acciones-venta { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.factura-preview img { width: 100%; max-width: 320px; height: auto; }

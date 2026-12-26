@@ -1,7 +1,8 @@
-/** Rutas HTTP de ventas (`/api/v1/sales...`). Las ventas no se editan: solo se crean, se listan y se borran. */
+/** Rutas HTTP de ventas (`/api/v1/sales...`). Las ventas no se editan: solo se crean, se listan, se borran y se imprime su comprobante. */
 import type { FastifyInstance } from 'fastify'
 import type { Db } from '../../db/db.js'
 import { requireAuth } from '../../http/schemas.js'
+import type { Printer } from '../../printing/printer.js'
 import * as service from './service.js'
 
 /** Valor escalar cualquiera: el tipo y formato reales los valida `validateSaleInput`. */
@@ -20,8 +21,8 @@ const saleParam = { type: 'object', required: ['id'], properties: { id: { type: 
 
 const DEFAULT_PAGE_SIZE = 50
 
-export async function saleRoutes(app: FastifyInstance, opts: { db: Db }) {
-  const { db } = opts
+export async function saleRoutes(app: FastifyInstance, opts: { db: Db; printer: Printer }) {
+  const { db, printer } = opts
   requireAuth(app)
 
   app.post('/sales', {
@@ -47,6 +48,15 @@ export async function saleRoutes(app: FastifyInstance, opts: { db: Db }) {
     .header('content-type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
     .header('content-disposition', 'attachment; filename="historial-de-ventas.xlsx"')
     .send(await service.exportSales(db)))
+
+  app.get('/sales/:id/receipt', { schema: { params: saleParam } },
+    async (req) => service.previewReceipt(db, (req.params as { id: string }).id))
+
+  // Sin cuerpo: el comprobante se arma solo con lo guardado de la venta.
+  app.post('/sales/:id/receipt', {
+    schema: { params: saleParam },
+    config: { rateLimit: { max: 30, timeWindow: '1 minute' } }, // evita saturar la impresora
+  }, async (req) => service.printReceipt(db, printer, req.admin, (req.params as { id: string }).id, req.log))
 
   app.delete('/sales/:id', { schema: { params: saleParam, querystring: deleteQuery } }, async (req) => {
     const { devolver_stock } = req.query as { devolver_stock?: 'true' | 'false' }
