@@ -43,7 +43,7 @@ src/
 ## `utils/` y `hooks/`
 | Archivo | Descripción |
 |---|---|
-| `utils/format.ts` | `formatMoney` (`$ 1.234,50`), `formatDateTime` (hora de Buenos Aires) y `normalizeText` (minúsculas sin tildes, igual que el backend). |
+| `utils/format.ts` | `formatMoney` (`$ 1.234,50`), `formatDateTime` (hora de Buenos Aires), `normalizeText` (minúsculas sin tildes, igual que el backend) y `parseMoneyText` (importe escrito con coma o punto, o `null`). |
 | `utils/apiErrors.ts` | `errorMessage(e)` (mensaje para mostrar), `formErrorsFrom(e)` (separa errores por campo y el general) y `withoutKey` (limpia el error de un campo al editarlo). Evitan repetir el manejo de errores en cada formulario. |
 | `hooks/useProductSuggestions.ts` | Autocompletado: espera 250 ms entre teclas, descarta respuestas viejas y devuelve `{suggestions, clear}`. Lo usan el formulario de producto y el de etiquetas. |
 
@@ -52,11 +52,11 @@ src/
 |---|---|
 | `Layout.tsx` | Estructura de las pantallas internas: menú lateral, barra superior (buscador sin función todavía y botón *Salir*) y el botón **+**. Si no hay sesión redirige a `/login`. |
 | `AddMenu.tsx` | Botón flotante **+** con las tres acciones; abre el pop up elegido. |
-| `Modal.tsx` | Pop up genérico (se cierra con Esc, ×, o clic afuera). |
+| `Modal.tsx` | Pop up genérico (se cierra con Esc, ×, o clic afuera). Al abrir deja el foco adentro (en el contenedor si el contenido no lo pide), Tab / Shift+Tab ciclan dentro y al cerrar lo devuelve a quien lo abrió. Si hay varios, el teclado lo atiende solo el de arriba; `bloqueado` impide cerrar (deshabilita la × e ignora Escape y clic afuera). |
 | `PageHead.tsx` | Título y subtítulo de pantalla. |
-| `SuggestionList.tsx` | Lista desplegable de sugerencias (la muestran ambos formularios). |
+| `SuggestionList.tsx` | Lista desplegable de sugerencias (la usan los formularios de producto, venta y etiquetas). Con `keysRef` (solo la carga de producto) sus botones son `option` y se maneja con teclado: ↑/↓ resaltan, Enter elige la resaltada y Tab no recorre las sugerencias; en ese campo, Enter sin resaltado pasa a *Marca* sin enviar el formulario. |
 | `ThemeToggle.tsx` | Interruptor de **modo noche** (barra superior y login). Arranca en claro, sin seguir al sistema; guarda la elección en `localStorage` (`don-antonio:tema`). `public/tema.js` la aplica antes del primer pintado (archivo externo por la CSP). Los colores de ambos temas son las variables de `index.css`. |
-| `ProductFormModal.tsx` | Formulario de producto (categoría con desplegable y **+ Nueva categoría**, descripción; selector de **tipo** (unitario / pesable); los precios mostrados dependen del tipo y la categoría: pesable de Fiambres por 100/250 gr, otro pesable por kilo, unitario por unidad; hook `useCategories`) con **tres modos**: *carga nueva*; *carga sobre existente* (se elige del autocompletado y suma stock); *edición* (cambia el catálogo y, si se desbloquea con el candado, el stock; al desbloquear consulta el stock actual). `saveLoad` y `saveEdit` hacen el guardado; los errores se muestran junto a cada campo. |
+| `ProductFormModal.tsx` | Formulario de producto (categoría con desplegable y **+ Nueva categoría**, descripción; selector de **tipo** (unitario / pesable); los precios mostrados dependen del tipo y la categoría: pesable de Fiambres por 100 gr (común y «desde 250 gr»), otro pesable por kilo, unitario por unidad; hook `useCategories`; si en Fiambres el precio desde 250 gr es mayor que el común muestra un aviso que no bloquea el guardado) con **tres modos**: *carga nueva*; *carga sobre existente* (se elige del autocompletado y suma stock); *edición* (cambia el catálogo y, si se desbloquea con el candado, el stock; al desbloquear consulta el stock actual). `saveLoad` y `saveEdit` hacen el guardado; los errores se muestran junto a cada campo (enlazados con `aria-describedby`) y tras un envío el foco va al primero. En carga el foco arranca en *Nombre* (combobox de sugerencias) y vuelve ahí tras guardar o al pulsar *Cargar como nuevo*; tras crear o cancelar una categoría, a *Categoría*. Los avisos y el éxito usan regiones `status` presentes desde antes. Con cambios sin guardar, cerrar (Escape, ×, clic afuera o el botón) pide confirmación; mientras guarda no se puede cerrar. Los datos obligatorios que faltan tienen mensajes propios del formulario. |
 | `ImportModal.tsx` | Carga masiva en tres fases: **elegir** archivo (con enlace a la plantilla) → **revisar** el informe (resumen, errores, advertencias; solo se puede continuar sin errores) → **listo**. Cancelar descarta el lote pendiente en el servidor. |
 | `LabelModal.tsx` | Etiquetas: se elige el producto por código o nombre; en pesables se pide el peso. El valor y la imagen de vista previa los trae del backend con 250 ms de espera; imprime con *Imprimir etiqueta*. Si el nombre se escribió sin elegir de la lista, intenta resolverlo por coincidencia exacta. |
 
@@ -68,7 +68,7 @@ src/
 | `Ventas.tsx` | Historial en filas (id, fecha, productos y cantidades, precio de cada uno, total, forma de pago, pago y vuelto), paginado de a 20. **Nueva venta** abre `SaleFormModal`. **Eliminar** (ícono de tacho) pide reconfirmación y, si hay productos por unidad, deja elegir si vuelven al stock. No hay edición. |
 | `Dashboard.tsx` | Métricas de los últimos 30 días (total, cantidad de ventas, ticket promedio), gráfico de barras diarias en SVG, ranking de más vendidos por facturación y botón **Exportar historial completo (Excel)**. Se recarga con `onSalesChanged`. |
 
-`components/SaleFormModal.tsx`: carrito con autocompletado; unitarios en unidades (tope = stock), fiambres en gramos con el precio calculado por el backend (`previewLabel`); forma de pago y, en efectivo, "Paga con" con el vuelto en vivo.
+`components/SaleFormModal.tsx`: carrito con autocompletado; unitarios en unidades (tope = stock), fiambres en gramos con el precio calculado por el backend (`previewLabel`); forma de pago y, en efectivo, "Paga con" con el vuelto en vivo. Mientras guarda no se puede cerrar.
 
 ## Cómo agregar una pantalla
 1. Crear `pages/NuevaPantalla.tsx` (usar `PageHead`).

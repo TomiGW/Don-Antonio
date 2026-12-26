@@ -13,7 +13,7 @@ Las caracteristicas iniciales de los productos a vender serian:
   * Precio ->
     - En caso de ser Pesable debe de aparecer 2 campos de precio:
       + Uno que sea para los 100 gr
-      + Uno que sea para los 250 gr
+      + Uno que sea para llevando 250 gr o más (también por cada 100 gr)
     - En caso de ser Unitaro, un unico campo de precio
   * Stock disponible
   * Ultimo ingreso de Stock
@@ -27,7 +27,7 @@ Las caracteristicas de la carga de stock seria:
   * Precio ->
     - En caso de ser Pesable debe de aparecer 2 campos de precio:
       + Uno que sea para los 100 gr
-      + Uno que sea para los 250 gr
+      + Uno que sea para llevando 250 gr o más (también por cada 100 gr)
     - En caso de ser Unitaro, un unico campo de precio
   * Distribuidor
   * Cantidad ingresada
@@ -100,7 +100,7 @@ A la hora de seleccionar 'añadir un nuevo producto' (Ver CONTEXTO_PROYECTO.md -
   * Precio de venta ->
     - En caso de ser Pesable debe de aparecer 2 campos de precio:
       + Uno que sea para los 100 gr
-      + Uno que sea para los 250 gr
+      + Uno que sea para llevando 250 gr o más (también por cada 100 gr)
     - En caso de ser Unitaro, un unico campo de precio
   * Precio del costo (opcional; vacio = no se informa, "-" = dejar sin costo).
 
@@ -128,7 +128,7 @@ A la hora de seleccionar 'Eliminar producto/s' (Ver CONTEXTO_PROYECTO.md - Secci
 Detalle técnico y contrato de la API en [`backend/README.md`](../backend/README.md). Decisiones tomadas al implementar:
 
 - **Categoría y descripción (rediseño del modelo)**: cada producto lleva una `categoria` (obligatoria) y una `descripcion` (opcional). Categorías iniciales: Fiambres, Lacteos, Pastas, Conservar, Bebidas y Veganos; el sistema permite sumar nuevas (`POST /categories`, o "+ Nueva categoría" en el formulario) y aparecen en el desplegable de la planilla de carga masiva. Productos ya cargados: los pesables pasaron a Fiambres; los unitarios quedan "sin categoría" hasta editarlos.
-- **Tipo y categoría independientes**: el tipo (`pesable` / `unitario`) se elige al cargar (campo `tipo`, columna `tipo` en la planilla con desplegable) y se combina con cualquier categoría. El campo `precio` sirve para ambos: es el precio **por unidad** en un unitario y el precio **por kilo** en un pesable. Excepción: los pesables de *Fiambres* siguen usando `precio_100g` y `precio_250g` (cálculo de etiquetas y ventas de siempre). Los pesables de otras categorías calculan el total como `peso × precio por kilo / 1000`. Las categorías nuevas se cobran por kilo.
+- **Tipo y categoría independientes**: el tipo (`pesable` / `unitario`) se elige al cargar (campo `tipo`, columna `tipo` en la planilla con desplegable) y se combina con cualquier categoría. El campo `precio` sirve para ambos: es el precio **por unidad** en un unitario y el precio **por kilo** en un pesable. Excepción: los pesables de *Fiambres* usan `precio_100g` y `precio_250g`, ambos por cada 100 g: el segundo se aplica desde 250 g y el total es `peso × precio / 100` (etiquetas y ventas). Los pesables de otras categorías calculan el total como `peso × precio por kilo / 1000`. Las categorías nuevas se cobran por kilo.
 - **Una sola entidad**: toda carga (manual o fila de Excel) lleva `cantidad` (entero natural, 0 incluido, también en pesables). Código nuevo ⇒ se crea el producto; código existente ⇒ se actualizan sus datos y se **suma** la cantidad al stock.
 - **Carga manual**: el código no se muestra; se autogenera (`P-000123`). Para sumar stock a uno existente se elige el producto del autocompletado por nombre (`GET /products/suggest`), se completan/modifican los datos y se suma la cantidad.
 - **Ajuste manual de stock**: disponible para unitarios y pesables (`PATCH /products/:codigo/stock`). En la edición el campo aparece bloqueado y se habilita con el botón del candado.

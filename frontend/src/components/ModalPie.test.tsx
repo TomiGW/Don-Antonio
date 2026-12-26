@@ -39,9 +39,10 @@ describe('Pie fijo (.modal-pie) de los modales', () => {
     const user = userEvent.setup()
     render(<ProductFormModal onClose={() => {}} />)
     await user.click(screen.getByRole('button', { name: 'Guardar producto' }))
-    const ok = await screen.findByRole('status')
+    // Hay varias regiones `status` (algunas vacías): se busca por el texto.
+    const ok = await screen.findByText(/producto cargado correctamente/i)
     expect(ok.closest('.modal-pie')).not.toBeNull()
-    expect(ok).toHaveTextContent(/producto cargado correctamente/i)
+    expect(ok).toHaveAttribute('role', 'status')
   })
 
   it('ProductFormModal en edición: el pie contiene "Guardar cambios"', () => {

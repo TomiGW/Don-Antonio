@@ -12,7 +12,7 @@ const unit = (o: Record<string, unknown> = {}) => ({
   nombre: 'Queso cremoso', marca: 'La Serenísima', categoria: 'Lacteos', tipo: 'unitario', precio: 1500, precio_costo: 900, cantidad: 10, ...o,
 })
 const peso = (o: Record<string, unknown> = {}) => ({
-  nombre: 'Jamón cocido', marca: 'Paladini', categoria: 'Fiambres', tipo: 'pesable', precio_100g: 800, precio_250g: 1900, precio_costo: 5000, cantidad: 3, ...o,
+  nombre: 'Jamón cocido', marca: 'Paladini', categoria: 'Fiambres', tipo: 'pesable', precio_100g: 800, precio_250g: 760, precio_costo: 5000, cantidad: 3, ...o,
 })
 const noCost = <T extends Record<string, unknown>>(o: T) => { const { precio_costo: _c, ...rest } = o; return rest }
 

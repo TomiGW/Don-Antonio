@@ -200,7 +200,7 @@ describe('importación masiva', () => {
       expect(Number((await product('A1')).price_unit)).toBe(1200)
       expect(await product('A2')).toMatchObject({ stock: 3, is_offer: true, kind: 'unitario' })
       expect(await product('B1')).toMatchObject({ stock: 0, last_entry_at: null, kind: 'pesable' })
-      expect(Number((await product('B2')).price_250g)).toBe(1900)
+      expect(Number((await product('B2')).price_250g)).toBe(760)
 
       const e = (await db.query(`SELECT p.code, e.delta, e.source, e.import_batch_id FROM stock_entries e JOIN products p ON p.id=e.product_id ORDER BY p.code`)).rows
       expect(e.map((x) => [x.code, x.delta, x.source])).toEqual([['A1', 5, 'import'], ['A2', 3, 'import'], ['B2', 4, 'import']])

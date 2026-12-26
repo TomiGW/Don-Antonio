@@ -43,13 +43,13 @@ Listado con todos los productos cargados en el sistema, cuenta con la opcion de 
 - Precio ->
     * En caso de ser Pesable debe de aparecer 2 campos de precio:
       + Uno que sea para los 100 gr
-      + Uno que sea para los 250 gr
+      + Uno que sea para llevando 250 gr o más (también por cada 100 gr)
     * En caso de ser Unitaro, un unico campo de precio
 - Stock disponible
 - Fecha del último ingreso de stock
 
 Respecto al precio para los productos pesables:
-  * Existen 2 valores porque va a depender de si la venta se realiza con un pedido mayor a 250 gr o menor a este, en base a eso se define un valor u otro.
+  * Existen 2 valores porque va a depender de si la venta se realiza con un pedido mayor a 250 gr o menor a este, en base a eso se define un valor u otro. Los dos valores son por cada 100 gr (total = peso × precio / 100).
   * Para no cargar 2 productos iguales pero con diferente precio, se va a guardar en todos los prodcutos pesables esta distincion
   * A la hora de realizar una venta, el sistema debe de calcular segun el pedido pasado el precio a utilizar.
 
@@ -67,7 +67,7 @@ Respecto al precio para los productos pesables:
 - Precio de venta ->
   * En caso de ser Pesable debe de aparecer 2 campos de precio:
       + Uno que sea para los 100 gr
-      + Uno que sea para los 250 gr
+      + Uno que sea para llevando 250 gr o más (también por cada 100 gr)
     * En caso de ser Unitaro, un unico campo de precio
 - Distribuidor
 - (Además, por la descripción de la página 2.3: **cantidad** ingresada)

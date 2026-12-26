@@ -8,7 +8,7 @@ const unitario = {
 }
 const pesable = {
   nombre: 'Jamón cocido', marca: 'Paladini', categoria: 'Fiambres', tipo: 'pesable',
-  precio_100g: 800, precio_250g: 1900, precio_costo: 5000, cantidad: 3,
+  precio_100g: 800, precio_250g: 760, precio_costo: 5000, cantidad: 3,
 }
 const validate = (raw: Record<string, unknown>, opts?: { requireCode?: boolean }) => validateProductInput(raw, SEED_INDEX, opts)
 const fields = (r: ReturnType<typeof validateProductInput>) => (r.ok ? [] : r.errors.map((e) => e.field))
@@ -26,7 +26,7 @@ describe('validateProductInput', () => {
   it('acepta un pesable válido con sus dos precios', () => {
     const r = validate(pesable)
     expect(r.ok).toBe(true)
-    if (r.ok) expect(r.value).toMatchObject({ precio: null, precio_100g: '800.00', precio_250g: '1900.00' })
+    if (r.ok) expect(r.value).toMatchObject({ precio: null, precio_100g: '800.00', precio_250g: '760.00' })
   })
 
   it('usa los mensajes exactos del documento', () => {

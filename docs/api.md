@@ -58,12 +58,12 @@ Quién implementa cada ruta: auth → [`modules/auth/routes.ts`](../backend/src/
 
 | Ruta | Descripción |
 |---|---|
-| `GET /categories` | Lista de categorías en orden de creación: `{items: [{id, nombre, tramos}]}`. `tramos: true` significa que los productos **pesables** de esa categoría se cobran por tramos de 100 g / 250 g (hoy solo *Fiambres*); en las demás, el precio de un pesable es por kilo. |
+| `GET /categories` | Lista de categorías en orden de creación: `{items: [{id, nombre, tramos}]}`. `tramos: true` significa que los productos **pesables** de esa categoría se cobran por tramos: precio cada 100 g, con un precio menor desde 250 g (hoy solo *Fiambres*); en las demás, el precio de un pesable es por kilo. |
 | `POST /categories` `{nombre}` | Crea una categoría nueva (201 con `{id, nombre, tramos: false}`: sus pesables se cobran por kilo). El nombre es texto de hasta 40 caracteres, sin caracteres de control (puede empezar con `= + - @`: se trata siempre como texto). 409 `DUPLICATE_CATEGORY` si ya existe (se compara sin tildes ni mayúsculas). La categoría queda disponible al instante para cargar productos y en la planilla de carga masiva. |
 
 ## Productos
 
-El objeto producto de las respuestas: `{codigo, nombre, marca, descripcion, categoria, tipo, precio, precio_100g, precio_250g, precio_costo, stock, es_oferta}` (precios `null` cuando no aplican). `categoria` es el nombre de la categoría (`null` solo en productos viejos que todavía no tienen una) y `tipo` (`pesable` / `unitario`) **se elige al cargar** y se combina con cualquier categoría. Precios: un unitario usa `precio` (por unidad); un pesable de *Fiambres* usa `precio_100g` + `precio_250g`; un pesable de cualquier otra categoría usa `precio` como **precio por kilo**. Los que no corresponden se rechazan. Ver [`modelo-de-datos.md`](modelo-de-datos.md).
+El objeto producto de las respuestas: `{codigo, nombre, marca, descripcion, categoria, tipo, precio, precio_100g, precio_250g, precio_costo, stock, es_oferta}` (precios `null` cuando no aplican). `categoria` es el nombre de la categoría (`null` solo en productos viejos que todavía no tienen una) y `tipo` (`pesable` / `unitario`) **se elige al cargar** y se combina con cualquier categoría. Precios: un unitario usa `precio` (por unidad); un pesable de *Fiambres* usa `precio_100g` + `precio_250g` (ambos por cada 100 g; el segundo se aplica desde 250 g); un pesable de cualquier otra categoría usa `precio` como **precio por kilo**. Los que no corresponden se rechazan. Ver [`modelo-de-datos.md`](modelo-de-datos.md).
 
 | Ruta | Descripción |
 |---|---|
@@ -80,7 +80,7 @@ El objeto producto de las respuestas: `{codigo, nombre, marca, descripcion, cate
 |---|---|
 | `GET /imports/products/template` | Descarga `plantilla-productos.xlsx`. |
 | `GET /imports/products/export` | Descarga `productos-AAAA-MM-DD.xlsx` con todos los productos activos (sin eliminados) en el formato de la plantilla, ordenados por categoría (alfabético), nombre y marca. Productos sin categoría al final. El distribuidor es el del último ingreso que lo tuvo. |
-| `POST /imports/products/dry-run` | `multipart/form-data` con un campo `file` (`.xlsx`). **No guarda productos.** Respuesta: informe `{batchId, canContinue, summary, errors[], warnings[], totalErrors, totalWarnings, errorsTruncated, warningsTruncated}`. `batchId` es `null` si hay errores. |
+| `POST /imports/products/dry-run` | `multipart/form-data` con un campo `file` (`.xlsx`). **No guarda productos.** Respuesta: informe `{batchId, canContinue, summary, errors[], warnings[], totalErrors, totalWarnings, errorsTruncated, warningsTruncated}`. `batchId` es `null` si hay errores. Un pesable de Fiambres con `precio_250g` mayor que `precio_100g` agrega en `warnings` el código `TIER_PRICE_HIGHER` (no bloquea; si son iguales no avisa). |
 | `POST /imports/products/:batchId/commit` | Aplica el lote validado en una transacción. Respuesta `{batchId, created, updated, stockAdded}`. Repetirlo responde 409 `ALREADY_COMMITTED`. |
 | `DELETE /imports/products/:batchId` | Cancela un lote pendiente. 204. |
 

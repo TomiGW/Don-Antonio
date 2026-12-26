@@ -106,10 +106,10 @@ describe('GET /imports/products/export', () => {
   it('precios correctos: pesable por kilo, pesable por tramos y unitario; es_oferta y distribuidor', async () => {
     await add({ code: 'U1', name: 'Queso', brand: 'M', cat: 'Lacteos', unit: 1500.5, cost: 900, stock: 10, desc: 'Cremoso', dist: 'Distribuidora Sur' })
     await add({ code: 'K1', name: 'Pan', brand: 'M', cat: 'Pastas', kind: 'pesable', unit: 4500, cost: 2500, stock: 8, offer: true })
-    await add({ code: 'F1', name: 'Jamón', brand: 'M', cat: 'Fiambres', kind: 'pesable', unit: null, p100: 800, p250: 1900, cost: 5000, stock: 3 })
+    await add({ code: 'F1', name: 'Jamón', brand: 'M', cat: 'Fiambres', kind: 'pesable', unit: null, p100: 800, p250: 760, cost: 5000, stock: 3 })
     const rows = await dataRows((await get()).rawPayload)
     const by = Object.fromEntries(rows.map((r) => [r.codigo, r]))
-    expect(by.F1).toMatchObject({ nombre: 'Jamón', categoria: 'Fiambres', tipo: 'Pesable', precio_100g: 800, precio_250g: 1900, costo: 5000, cantidad: 3, es_oferta: false })
+    expect(by.F1).toMatchObject({ nombre: 'Jamón', categoria: 'Fiambres', tipo: 'Pesable', precio_100g: 800, precio_250g: 760, costo: 5000, cantidad: 3, es_oferta: false })
     expect(blank(by.F1.precio)).toBe(true)
     expect(blank(by.F1.distribuidor)).toBe(true)
     expect(by.K1).toMatchObject({ tipo: 'Pesable', precio: 4500, costo: 2500, cantidad: 8, es_oferta: true })
@@ -138,7 +138,7 @@ describe('GET /imports/products/export', () => {
   it('ida y vuelta: el archivo exportado pasa parseProductsFile y el dry-run sin errores ni cambios inesperados', async () => {
     await add({ code: 'U1', name: 'Queso', brand: 'M', cat: 'Lacteos', unit: 1500, cost: 900, stock: 10, desc: 'Cremoso', dist: 'Sur' })
     await add({ code: 'K1', name: 'Pan', brand: 'M', cat: 'Pastas', kind: 'pesable', unit: 4500, cost: 2500, stock: 8, offer: true })
-    await add({ code: 'F1', name: 'Jamón', brand: 'M', cat: 'Fiambres', kind: 'pesable', unit: null, p100: 800, p250: 1900, cost: 5000, stock: 3 })
+    await add({ code: 'F1', name: 'Jamón', brand: 'M', cat: 'Fiambres', kind: 'pesable', unit: null, p100: 800, p250: 760, cost: 5000, stock: 3 })
     const buf = (await get()).rawPayload
     const parsed = await parseProductsFile(buf, { maxRows: 1000 })
     expect(parsed.rows).toHaveLength(3)

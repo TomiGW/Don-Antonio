@@ -10,10 +10,10 @@ import { formatDateTime, formatMoney } from '../utils/format'
 /** Productos por página. */
 const PAGE_SIZE = 24
 
-/** Precio para mostrar: por unidad; por 100 g y 250 g en los pesables con tramos (Fiambres); por kilo en los demás pesables. */
+/** Precio para mostrar: por unidad; por 100 g (común y desde 250 g) en los pesables con tramos (Fiambres); por kilo en los demás pesables. */
 const priceLabel = (p: Producto) =>
   p.precio_100g !== null
-    ? `${formatMoney(p.precio_100g)} / 100 gr · ${formatMoney(p.precio_250g ?? 0)} / 250 gr`
+    ? `${formatMoney(p.precio_100g)} / 100 gr · ${formatMoney(p.precio_250g ?? 0)} / 100 gr desde 250 gr`
     : p.tipo === 'pesable' ? `${formatMoney(p.precio ?? 0)} / kg` : formatMoney(p.precio ?? 0)
 
 /**

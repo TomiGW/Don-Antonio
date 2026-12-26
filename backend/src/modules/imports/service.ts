@@ -77,6 +77,19 @@ function validateRows(rows: ParsedRow[], categories: CategoryIndex): { items: Im
   return { items, errors }
 }
 
+/**
+ * Aviso (no bloquea) para los pesables por tramos cuyo precio llevando 250 gr o más supera al común.
+ * Solo esos productos llegan validados con `precio_100g` y `precio_250g`.
+ */
+function checkTierPrices(items: ImportItem[]): RowIssue[] {
+  return items
+    .filter(({ input }) => input.precio_100g !== null && input.precio_250g !== null && Number(input.precio_250g) > Number(input.precio_100g))
+    .map(({ row, input }) => ({
+      row, codigo: input.codigo, field: 'precio_250g', code: 'TIER_PRICE_HIGHER',
+      message: `En '${input.nombre}' (${input.marca}) el precio llevando 250 gr o más es mayor que el común. Revisá que los dos sean por 100 gr.`,
+    }))
+}
+
 /** Productos activos y no-oferta cuyo nombre+marca coinciden con alguno de los dados. */
 async function findByNameBrand(db: Db, inputs: ProductInput[]) {
   const result = await db.query<{ code: string; n: string; b: string }>(
@@ -208,7 +221,8 @@ export async function dryRun(db: Db, actor: string, buffer: Buffer, config: Pick
   const nameErrors = await checkNameBrandUniqueness(db, items, codes.duplicateRows)
 
   const errors = [...formatErrors, ...codes.errors, ...nameErrors].sort((a, b) => a.row - b.row)
-  const warnings = codes.warnings.sort((a, b) => a.row - b.row)
+  // Los avisos de precio van primero para que el recorte a `REPORT_LIST_CAP` no los oculte.
+  const warnings = [...checkTierPrices(items), ...codes.warnings.sort((a, b) => a.row - b.row)]
   const summary = summarize(parsed.rows.length, items, errors, codes.classification, codes.duplicateRows)
   const canContinue = errors.length === 0
 

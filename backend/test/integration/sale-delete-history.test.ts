@@ -96,7 +96,7 @@ describe('borrado de ventas, invariante de stock e historial whole_unit', () => 
   })
 
   it('reduce-stock ya no existe (404) para productos existentes', async () => {
-    const a = await load({ tipo: 'pesable', categoria: 'Fiambres', precio: undefined, precio_100g: 1000, precio_250g: 2300 })
+    const a = await load({ tipo: 'pesable', categoria: 'Fiambres', precio: undefined, precio_100g: 1000, precio_250g: 950 })
     expect((await call('POST', `/products/${a}/reduce-stock`)).statusCode).toBe(404)
   })
 })

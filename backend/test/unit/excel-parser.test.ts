@@ -70,7 +70,7 @@ describe('parseProductsFile', () => {
 
   it('devuelve los precios tal cual vienen: descartar los que no corresponden depende de la categoría y lo hace la importación', async () => {
     const { rows } = await parse(sheet(pesoRow('P1', { precio: 999 }), unitRow('U1', { precio_100g: 10, precio_250g: 20 })))
-    expect(rows[0]!.raw).toMatchObject({ categoria: 'Fiambres', precio: 999, precio_100g: 800, precio_250g: 1900 })
+    expect(rows[0]!.raw).toMatchObject({ categoria: 'Fiambres', precio: 999, precio_100g: 800, precio_250g: 760 })
     expect(rows[1]!.raw).toMatchObject({ categoria: 'Lacteos', precio: 1000, precio_100g: 10, precio_250g: 20 })
   })
 
@@ -95,7 +95,7 @@ describe('parseProductsFile', () => {
     const ws = wb.getWorksheet('Productos')!
     ws.getCell('B2').value = 'Jamón'; ws.getCell('C2').value = 'X'; ws.getCell('D2').value = 'Fiambres'
     ws.getCell('E2').value = 'Pesable'; ws.getCell('F2').value = 'Jamón cocido natural'; ws.getCell('H2').value = 800
-    ws.getCell('I2').value = 1900; ws.getCell('J2').value = 500; ws.getCell('K2').value = 3
+    ws.getCell('I2').value = 760; ws.getCell('J2').value = 500; ws.getCell('K2').value = 3
     const { rows } = await parseProductsFile(Buffer.from(await wb.xlsx.writeBuffer()), { maxRows: 5000 })
     expect(rows).toHaveLength(1)
     expect(rows[0]!.row).toBe(2)

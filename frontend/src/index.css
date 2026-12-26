@@ -223,9 +223,12 @@ a { color: inherit; }
   display: grid; place-items: center; padding: 16px; overflow-y: auto;
 }
 .modal { width: 100%; max-height: calc(100vh - 32px); overflow-y: auto; }
+/* Recibe el foco al abrir solo para que el teclado arranque adentro: no es un control, no lleva contorno. */
+.modal:focus { outline: none; }
 .modal-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
 .modal-head h2 { font-size: 22px; }
-.icon-btn { border: 0; background: transparent; font-size: 28px; line-height: 1; cursor: pointer; color: var(--apagado); }
+.icon-btn { min-width: 44px; min-height: 44px; border: 0; background: transparent; font-size: 28px; line-height: 1; cursor: pointer; color: var(--apagado); }
+.icon-btn:disabled { opacity: .4; cursor: not-allowed; }
 .form { display: flex; flex-direction: column; gap: 14px; }
 .fila { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .campo { display: flex; flex-direction: column; gap: 6px; font-weight: 500; font-size: 14px; }
@@ -241,7 +244,9 @@ a { color: inherit; }
   border: 1px solid var(--borde-campo); border-radius: 10px; background: var(--campo); color: var(--acento);
 }
 .campo.con-error input, .campo.con-error select, .campo.con-error textarea { border-color: var(--error-texto); background: var(--ciruela-suave); }
-.check { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.check { display: flex; align-items: center; gap: 8px; font-size: 14px; min-height: 44px; align-self: flex-start; }
+.check input { width: 18px; height: 18px; }
+.ayuda { color: var(--apagado); font-size: 13px; font-weight: 400; }
 .acciones { display: flex; justify-content: flex-end; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
 .modal-pie {
   /* Los -20px anulan el padding del modal: si no, el contenido asoma por debajo del pie fijo. */
@@ -254,6 +259,9 @@ a { color: inherit; }
 .btn.peligro-txt { color: var(--error-texto); border-color: var(--error-texto); }
 .exito { background: var(--exito-fondo); color: var(--exito-texto); border-radius: 10px; padding: 10px 14px; font-weight: 500; margin-bottom: 12px; }
 .aviso { background: var(--mostaza-suave); color: var(--aviso-texto); border-radius: 10px; padding: 10px 14px; font-size: 14px; }
+/* Regiones `status` vacías: siguen en la página, sin caja y descontando el espacio entre elementos. */
+.aviso:empty, .exito:empty { padding: 0; margin-bottom: -14px; }
+.modal-pie .exito:empty { margin-bottom: -8px; }
 .link { border: 0; background: none; padding: 0; font: inherit; color: var(--acento); text-decoration: underline; cursor: pointer; }
 .apagado { color: var(--apagado); }
 .segmentos { display: inline-flex; border: 1px solid var(--linea); border-radius: 999px; overflow: hidden; align-self: flex-start; }
@@ -266,6 +274,7 @@ a { color: inherit; }
 }
 .sugerencias button { width: 100%; text-align: left; border: 0; background: transparent; font: inherit; padding: 9px 10px; border-radius: 8px; cursor: pointer; }
 .sugerencias button:hover { background: var(--mostaza-suave); }
+.sugerencias button[aria-selected="true"] { background: var(--mostaza-suave); outline: 2px solid currentColor; outline-offset: -2px; }
 .sugerencias small { color: var(--apagado); margin-left: 6px; }
 /* Modal de contenido corto (etiqueta): con la lista abierta no recorta, así sobresale entera. */
 .modal:has(.sin-recorte .sugerencias:not([hidden])) { overflow: visible; }
@@ -291,7 +300,7 @@ a { color: inherit; }
 .producto h3 { font-size: 18px; overflow-wrap: anywhere; }
 .producto .precio { font-weight: 600; }
 .producto .descripcion { margin: 0; font-size: 14px; color: var(--apagado); overflow-wrap: anywhere; }
-.alta-categoria { align-self: flex-start; }
+.alta-categoria { align-self: flex-start; padding: 10px 0; margin: -10px 0; }
 .alta-categoria-form { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px dashed var(--linea); border-radius: 10px; }
 .producto dl { display: grid; gap: 4px; margin: 0; font-size: 14px; }
 .producto dl div { display: flex; justify-content: space-between; gap: 8px; }

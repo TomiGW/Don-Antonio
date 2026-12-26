@@ -18,7 +18,7 @@ Hallazgos de la auditoría de la interfaz que **no se hacen ahora**. Cada ticket
 | FC-02 | Botones de la tarjeta de producto se rompen en pantallas angostas | media | Corrección menor |
 | FC-03 | Botón "+" tapa contenido al final (móvil) | media | Corrección menor |
 | FC-04 | Altura del modal con `vh` en navegadores móviles | baja | Corrección menor |
-| FC-05 | Botón × y botones de ícono muy chicos para tocar | baja | Corrección menor |
+| FC-05 | Botón × y botones de ícono muy chicos para tocar HECHO | baja | Corrección menor |
 | FC-06 | Tabla de ventas aplastada en pantallas angostas | media | Corrección menor |
 | FC-07 | Gráfico del panel ilegible en pantallas angostas | baja | Corrección menor |
 | FC-08 | Carrito de la venta se reacomoda mal en ≤640 px | baja | Corrección menor |
@@ -26,7 +26,7 @@ Hallazgos de la auditoría de la interfaz que **no se hacen ahora**. Cada ticket
 | FC-10 | Barra superior y botón "Salir" en móvil | baja | Corrección menor |
 | FC-11 | Botón "+" tapa contenido al final (escritorio) | media | Corrección menor |
 | FC-12 | Menú "+" no se cierra con Escape ni clic afuera | media | Corrección menor |
-| FC-13 | Modal sin foco inicial ni trampa de foco | media | Corrección menor |
+| FC-13 | Modal sin foco inicial ni trampa de foco HECHO | media | Corrección menor |
 | FC-14 | Modal no bloquea el scroll del fondo | baja | Corrección menor |
 | FC-15 | Botones y enlaces sin hover, active ni foco visible | media | Corrección menor |
 | FC-16 | "Registrar venta" deshabilitado sin explicación | media | Corrección menor |
@@ -38,11 +38,11 @@ Hallazgos de la auditoría de la interfaz que **no se hacen ahora**. Cada ticket
 | FC-22 | Negrita falsa en Fraunces | baja | Corrección menor |
 | FC-23 | Inconsistencias de estilo de inputs y buscador sin label | baja | Corrección menor |
 | FC-24 | Jerarquía de títulos y título de pestaña por ruta | baja | Corrección menor |
-| FC-25 | Errores de campo sin `aria-describedby` / avisos sin `role` | baja | Corrección menor |
+| FC-25 | Errores de campo sin `aria-describedby` / avisos sin `role` (PARCIAL) | baja | Corrección menor |
 | FC-26 | El botón "+" sin texto visible | baja | Corrección menor |
-| FC-27 | Bloquear el cierre del modal mientras se guarda | media | Requiere decisión |
-| FC-28 | Confirmar al cerrar un modal con datos sin guardar | media | Requiere decisión |
-| FC-29 | Texto de ayuda del "Precio del costo" | baja | Requiere decisión |
+| FC-27 | Bloquear el cierre del modal mientras se guarda (PARCIAL) | media | Requiere decisión |
+| FC-28 | Confirmar al cerrar un modal con datos sin guardar (PARCIAL) | media | Requiere decisión |
+| FC-29 | Texto de ayuda del "Precio del costo" HECHO | baja | Requiere decisión |
 | FC-30 | Ventas como tarjetas en móvil | baja | Requiere decisión |
 | FC-31 | Detalle del gráfico al tocar una barra | baja | Requiere decisión |
 | FC-32 | Enter con lector de código de barras en "Nueva venta" | alta | Requiere decisión |
@@ -50,7 +50,7 @@ Hallazgos de la auditoría de la interfaz que **no se hacen ahora**. Cada ticket
 | FC-34 | Ampliar cobertura de tests de frontend | media | Corrección menor |
 | FC-35 | Unificar el pie de los modales en un componente `ModalPie` | baja | Corrección menor |
 | FC-36 | Pie fijo (`modal-pie`) también en ImportModal | baja | Corrección menor |
-| FC-37 | Tab en el campo nombre entra a cada sugerencia (hasta 10 paradas de Tab) | baja | Requiere decisión de UX |
+| FC-37 | Tab en el campo nombre entra a cada sugerencia (hasta 10 paradas de Tab) HECHO | baja | Requiere decisión de UX |
 
 ---
 
@@ -87,6 +87,7 @@ Hallazgos de la auditoría de la interfaz que **no se hacen ahora**. Cada ticket
 - Hecho cuando: los botones de acción del modal se alcanzan en móvil.
 
 ### FC-05 Botón × y botones de ícono muy chicos para tocar
+- Estado: HECHO: `.icon-btn` mide al menos 44x44 px (modales y carrito de la venta).
 - Prioridad: baja. Tipo: Corrección menor.
 - Archivos: `frontend/src/index.css:147` (`.icon-btn`), usado en `Modal.tsx:19` y `SaleFormModal.tsx:146`.
 - Reproducir: en una pantalla táctil, el × mide ~20x28 px y cuesta acertarle.
@@ -147,6 +148,7 @@ Hallazgos de la auditoría de la interfaz que **no se hacen ahora**. Cada ticket
 - Hecho cuando: Escape y clic afuera cierran el menú y el foco vuelve al botón "+".
 
 ### FC-13 Modal sin foco inicial ni trampa de foco
+- Estado: HECHO: `Modal.tsx` deja el foco adentro al abrir, lo retiene con Tab / Shift+Tab y lo devuelve a quien abrió.
 - Prioridad: media. Tipo: Corrección menor.
 - Archivos: `frontend/src/components/Modal.tsx:9-19`.
 - Reproducir: abrir un modal y apretar Tab varias veces: el foco sale hacia la página de fondo. Al cerrar no vuelve al botón que lo abrió.
@@ -231,6 +233,7 @@ Hallazgos de la auditoría de la interfaz que **no se hacen ahora**. Cada ticket
 - Hecho cuando: la jerarquía no salta niveles y el título de la pestaña indica la pantalla.
 
 ### FC-25 Errores de campo sin `aria-describedby` / avisos sin `role`
+- Estado: PARCIAL: resuelto en el formulario de producto (`aria-describedby` y regiones `status`). Faltan `SaleFormModal.tsx` y `LabelModal.tsx`.
 - Prioridad: baja. Tipo: Corrección menor.
 - Archivos: `frontend/src/components/ProductFormModal.tsx` (`textField` y campos con `.error`), `SaleFormModal.tsx`, `LabelModal.tsx`.
 - Reproducir: provocar un error de campo con un lector de pantalla: no se asocia el mensaje con el campo.
@@ -261,6 +264,7 @@ Hallazgos de la auditoría de la interfaz que **no se hacen ahora**. Cada ticket
 ## Requieren decisión del usuario (FC-27 a FC-33)
 
 ### FC-27 Bloquear el cierre del modal mientras se guarda
+- Estado: PARCIAL: opción A (`bloqueado` en `Modal`) en el formulario de producto y en "Nueva venta". Faltan la carga por Excel (`ImportModal.tsx`) y etiquetas (`LabelModal.tsx`).
 - Prioridad: media. Tipo: Requiere decisión.
 - Archivos: `frontend/src/components/Modal.tsx:9-19` y los modales que lo usan.
 - Reproducir: tocar "Guardar" y enseguida Escape o clic en el fondo: el modal se cierra y no se sabe si se guardó (importación: confirmación en curso).
@@ -269,6 +273,7 @@ Hallazgos de la auditoría de la interfaz que **no se hacen ahora**. Cada ticket
 - Hecho cuando: el comportamiento elegido funciona en los 4 modales con formulario.
 
 ### FC-28 Confirmar al cerrar un modal con datos sin guardar
+- Estado: PARCIAL: opción A (confirmación si hay cambios) solo en el formulario de producto. Falta `SaleFormModal.tsx`; en "Nueva venta" se decidió por ahora no agregarla.
 - Prioridad: media. Tipo: Requiere decisión.
 - Archivos: `frontend/src/components/Modal.tsx:15` (clic en el fondo), `ProductFormModal.tsx`, `SaleFormModal.tsx`.
 - Reproducir: completar un producto o una venta y hacer clic accidental fuera del modal: se pierde todo.
@@ -277,6 +282,7 @@ Hallazgos de la auditoría de la interfaz que **no se hacen ahora**. Cada ticket
 - Hecho cuando: la opción elegida está implementada y probada.
 
 ### FC-29 Texto de ayuda del "Precio del costo"
+- Estado: HECHO: opción A: texto de ayuda debajo del campo.
 - Prioridad: baja. Tipo: Requiere decisión.
 - Archivos: `frontend/src/components/ProductFormModal.tsx:252`.
 - Reproducir: abrir "Añadir un nuevo producto": el placeholder "Vacío = no se informa; '-' = sin costo" se corta en el campo y es poco claro.
@@ -337,6 +343,7 @@ Hallazgos de la auditoría de la interfaz que **no se hacen ahora**. Cada ticket
 ## Hallazgo de ino (FC-37)
 
 ### FC-37 Tab en el campo nombre entra a cada sugerencia (hasta 10 paradas de Tab)
+- Estado: HECHO: opción (b) en la carga de producto. Venta y etiquetas quedan sin cambios a propósito.
 - Prioridad: baja. Tipo: Requiere decisión de UX. Origen: hallazgo de ino.
 - Archivo: `frontend/src/components/SuggestionList.tsx`.
 - Reproducir: escribir en el campo nombre hasta que aparezcan sugerencias y presionar Tab: el foco pasa por cada botón de sugerencia (hasta 10 paradas) antes de llegar al campo siguiente.

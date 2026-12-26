@@ -18,11 +18,11 @@ Muestra el catálogo en tarjetas con nombre, marca, código, descripción, preci
 Cada producto tiene una **categoría** (*Fiambres, Lacteos, Pastas, Conservar, Bebidas, Veganos*; se pueden agregar más) y un **tipo** (*unitario* o *pesable*). El tipo se elige aparte y se combina con cualquier categoría (Panificados pesables o unitarios, Fiambres pesables o unitarios…). El precio depende de ambos:
 - **Unitario (cualquier categoría):** un solo precio, **por unidad**.
 - **Pesable que no es de Fiambres:** un solo precio, **por kilo**. Al vender o etiquetar se indica el peso y el total es proporcional.
-- **Pesable de Fiambres:** dos precios, uno **por 100 g** (para pedidos de menos de 250 g) y otro **por 250 g** (para 250 g o más), como siempre.
+- **Pesable de Fiambres:** dos precios, **ambos por cada 100 g**: el común (para pedidos de menos de 250 g) y el de descuento (para 250 g o más). En los dos casos el total es `peso × precio / 100`.
 - Las **ofertas** se marcan con una etiqueta y pueden repetir nombre y marca de otro producto.
 
 ### 3. Añadir un producto o sumar stock (botón **+** → *Añadir un nuevo producto*)
-Se completa un formulario (nombre, marca, distribuidor, categoría, tipo, descripción opcional, precios, costo y cantidad ingresada). Según el tipo y la categoría el formulario muestra el precio que corresponde (por 100 g y 250 g en un fiambre pesable; por kilo en otro pesable; por unidad en un unitario). Si falta una categoría se puede crear ahí mismo con **+ Nueva categoría**.
+Se completa un formulario (nombre, marca, distribuidor, categoría, tipo, descripción opcional, precios, costo y cantidad ingresada). Según el tipo y la categoría el formulario muestra el precio que corresponde (en un fiambre pesable, dos precios por cada 100 g: el común y el de descuento llevando 250 g o más; por kilo en otro pesable; por unidad en un unitario). Si falta una categoría se puede crear ahí mismo con **+ Nueva categoría**.
 - Al escribir el nombre aparecen **sugerencias**: si se elige un producto que ya existe, la carga **actualiza sus datos y le suma la cantidad al stock**.
 - Si no se elige ninguno, se **crea un producto nuevo** y el sistema le asigna un código automático (`P-000123`).
 - No se pueden repetir nombre + marca (salvo ofertas). Cada campo mal cargado se marca con su mensaje.

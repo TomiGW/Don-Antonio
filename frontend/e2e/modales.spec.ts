@@ -30,8 +30,20 @@ test.describe('Sugerencias de nombre en el alta de producto', () => {
     await page.keyboard.press('Escape')
     await expect(lista).toBeHidden()
     await expect(page.getByRole('dialog')).toBeVisible()
+    // Con datos escritos, el segundo Escape pregunta antes de cerrar.
     await page.keyboard.press('Escape')
-    await expect(page.getByRole('dialog')).toBeHidden()
+    const confirmacion = page.getByRole('dialog', { name: '¿Cerrar sin guardar?' })
+    await expect(confirmacion).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(confirmacion).toBeHidden()
+    await expect(page.getByLabel('Nombre del producto')).toHaveValue('queso')
+    // El foco vuelve al campo y la lista se reabre: el primer Escape la cierra y el segundo pregunta.
+    await expect(lista).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(lista).toBeHidden()
+    await page.keyboard.press('Escape')
+    await confirmacion.getByRole('button', { name: 'Cerrar sin guardar' }).click()
+    await expect(page.getByRole('dialog')).toHaveCount(0)
   })
 
   test('al cerrar la lista los campos de abajo quedan accesibles', async ({ page }) => {
@@ -90,7 +102,7 @@ test.describe('Pie fijo del modal (modal-pie)', () => {
     await mockApi(page)
     await abrirAlta(page)
     await page.getByRole('button', { name: 'Guardar producto' }).click()
-    const ok = page.getByRole('status')
+    const ok = page.getByRole('status').filter({ hasText: 'Producto cargado' })
     await expect(ok).toContainText('Producto cargado correctamente')
     await expect(ok).toBeInViewport({ ratio: 1 })
   })

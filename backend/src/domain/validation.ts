@@ -32,7 +32,7 @@ export interface ProductInput {
   precio: string | null
   /** Precio cada 100 g (solo pesables de una categoría por tramos, hoy Fiambres). */
   precio_100g: string | null
-  /** Precio cada 250 g (ídem). */
+  /** Precio cada 100 g llevando 250 g o más (ídem). */
   precio_250g: string | null
   /**
    * Costo (opcional): `undefined` = no informado (producto nuevo -> NULL; existente -> conserva el costo actual),

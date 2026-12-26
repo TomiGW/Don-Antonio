@@ -9,7 +9,7 @@ const unit = (o: Record<string, unknown> = {}) => ({
   nombre: 'Queso cremoso', marca: 'La Serenísima', categoria: 'Lacteos', tipo: 'unitario', precio: 1500, precio_costo: 900, cantidad: 10, ...o,
 })
 const peso = (o: Record<string, unknown> = {}) => ({
-  nombre: 'Jamón cocido', marca: 'Paladini', categoria: 'Fiambres', tipo: 'pesable', precio_100g: 800, precio_250g: 1900, precio_costo: 5000, cantidad: 3, ...o,
+  nombre: 'Jamón cocido', marca: 'Paladini', categoria: 'Fiambres', tipo: 'pesable', precio_100g: 800, precio_250g: 760, precio_costo: 5000, cantidad: 3, ...o,
 })
 
 describe('ventas', () => {
@@ -68,7 +68,7 @@ describe('ventas', () => {
       const res = await sell({ items: [{ codigo: u, cantidad: 2 }, { codigo: f, cantidad: 500 }, ], forma_pago: 'efectivo', pago_cliente: 10000 })
       expect(res.statusCode).toBe(200)
       const v = res.json()
-      // 500 g con el tramo de 250 g: 500 * 1900 / 250 = 3800; + 2 * 1500
+      // 500 g con el precio desde 250 g: 500 * 760 / 100 = 3800; + 2 * 1500
       expect(v.items.find((i: any) => i.codigo === f)).toMatchObject({ tipo: 'pesable', cantidad: 500, subtotal: 3800 })
       expect(v.total).toBe(6800)
       expect(v).toMatchObject({ pago_cliente: 10000, vuelto: 3200 })
@@ -80,6 +80,25 @@ describe('ventas', () => {
       const f = await load(peso())
       const v = (await sell({ items: [{ codigo: f, cantidad: 150 }], forma_pago: 'debito' })).json()
       expect(v.total).toBe(1200)
+    })
+
+    it('el precio con descuento (por 100 g) se aplica desde 250 g, no antes', async () => {
+      const f = await load(peso())
+      for (const [gramos, total] of [[249, 1992], [250, 1900], [350, 2660], [500, 3800]] as const) {
+        const v = (await sell({ items: [{ codigo: f, cantidad: gramos }], forma_pago: 'debito' })).json()
+        expect(v.items[0]).toMatchObject({ cantidad: gramos, precio_unitario: total, subtotal: total })
+        expect(v.total).toBe(total)
+      }
+    })
+
+    it('etiqueta y venta dan el mismo importe en los dos tramos, con redondeo al centavo', async () => {
+      const f = await load(peso({ precio_100g: 800.55, precio_250g: 760.33 }))
+      const casos = [[100, 800.55], [249, 1993.37], [250, 1900.83], [251, 1908.43], [333, 2531.9], [1000, 7603.3]] as const
+      for (const [gramos, total] of casos) {
+        const etiqueta = (await call('POST', '/api/v1/labels/preview', { codigo: f, peso_g: gramos })).json()
+        const venta = (await sell({ items: [{ codigo: f, cantidad: gramos }], forma_pago: 'debito' })).json()
+        expect({ gramos, etiqueta: etiqueta.precio, venta: venta.total }).toEqual({ gramos, etiqueta: total, venta: total })
+      }
     })
 
     it('stock insuficiente ⇒ 422 y no se guarda nada', async () => {

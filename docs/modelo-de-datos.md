@@ -28,7 +28,7 @@ Agrupa los productos. Se cargan 6 al crear la base (migración `002_categories.s
 | `id` | `id` | entero | Identificador. |
 | `nombre` | `name` | texto | Máx. 40, mismas reglas de texto que `nombre` de producto. |
 | — | `name_key` | texto, único | Nombre normalizado (sin tildes/mayúsculas): "Lácteos" y "lacteos" son la misma categoría (409 `DUPLICATE_CATEGORY`). |
-| `tramos` | `tiered_pricing` | booleano | `true` = los productos **pesables** de la categoría se cobran por tramos (precio por 100 g y por 250 g). Solo Fiambres. Las categorías nuevas son siempre `false` (sus pesables se cobran por kilo). Antes de la migración `004_weight_pricing.sql` la columna se llamaba `is_weighable`. |
+| `tramos` | `tiered_pricing` | booleano | `true` = los productos **pesables** de la categoría se cobran por tramos (precio por 100 g, con un precio menor desde 250 g). Solo Fiambres. Las categorías nuevas son siempre `false` (sus pesables se cobran por kilo). Antes de la migración `004_weight_pricing.sql` la columna se llamaba `is_weighable`. |
 
 **Qué tiene que ver con el producto:** el `tipo` (`products.kind`) **se elige al cargar y es independiente de la categoría**. La categoría solo decide cómo se cobra un pesable: por tramos (`tramos = true`) o por kilo.
 
@@ -47,7 +47,7 @@ Un artículo del catálogo. Es lo que se lista, edita, elimina y etiqueta.
 | `tipo` | `kind` | `pesable` \| `unitario` | Obligatorio al cargar. Se puede combinar con cualquier categoría. Define qué precios aplican (ver abajo). |
 | `precio` | `price_unit` | dinero, nulo | Precio **por unidad** en un unitario, o **por kilo** en un pesable de una categoría sin tramos. No se usa en un pesable de Fiambres. |
 | `precio_100g` | `price_100g` | dinero, nulo | Precio cada 100 g. **Solo pesables de una categoría con tramos (Fiambres).** Se aplica a pedidos de menos de 250 g. |
-| `precio_250g` | `price_250g` | dinero, nulo | Precio cada 250 g. Ídem. Se aplica a pedidos de 250 g o más. |
+| `precio_250g` | `price_250g` | dinero, nulo | Precio cada 100 g con descuento. Ídem. Se aplica a pedidos de 250 g o más. |
 | `precio_costo` | `cost_price` | dinero | Costo por unidad. Opcional (NULL = sin costo), ≥ 0 si se informa. Al cargar: vacío = no se informa (producto nuevo → NULL; existente → conserva el costo actual); un guion `-` = dejar sin costo (en un existente lo borra). **Riesgo:** al ser NULL, todo cálculo con él (margen, totales, reportes) debe tratar el null explícitamente o dará NaN/0 (ver ESQUEMA_PROYECTO.md §13, "Riesgos y pendientes: costo opcional"). |
 | `stock` | `stock` | entero | Unidades disponibles. Siempre igual a la suma de los `delta` de sus ingresos. Lo cambian los ingresos (carga manual/masiva), el ajuste manual y, en los unitarios, las ventas (ver los movimientos). |
 | `es_oferta` | `is_offer` | booleano | Las ofertas pueden repetir nombre+marca de otro producto. |

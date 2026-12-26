@@ -26,16 +26,16 @@ import ProductFormModal from './ProductFormModal'
 import SaleFormModal from './SaleFormModal'
 
 const casos = [
-  { nombre: 'ProductFormModal', ui: (onClose: () => void) => <ProductFormModal onClose={onClose} />, campo: /nombre del producto/i },
-  { nombre: 'SaleFormModal', ui: (onClose: () => void) => <SaleFormModal onClose={onClose} />, campo: /agregar producto/i },
-  { nombre: 'LabelModal', ui: (onClose: () => void) => <LabelModal onClose={onClose} />, campo: /nombre del producto/i },
+  { nombre: 'ProductFormModal', rol: 'option', ui: (onClose: () => void) => <ProductFormModal onClose={onClose} />, campo: /nombre del producto/i },
+  { nombre: 'SaleFormModal', rol: 'button', ui: (onClose: () => void) => <SaleFormModal onClose={onClose} />, campo: /agregar producto/i },
+  { nombre: 'LabelModal', rol: 'button', ui: (onClose: () => void) => <LabelModal onClose={onClose} />, campo: /nombre del producto/i },
 ]
 
 beforeEach(() => {
   vi.mocked(suggestProducts).mockReset().mockResolvedValue({ items: SUGERIDOS })
 })
 
-describe.each(casos)('Sugerencias en $nombre', ({ ui, campo }) => {
+describe.each(casos)('Sugerencias en $nombre', ({ nombre, rol, ui, campo }) => {
   async function abrirConSugerencias() {
     const onClose = vi.fn()
     const user = userEvent.setup()
@@ -50,7 +50,7 @@ describe.each(casos)('Sugerencias en $nombre', ({ ui, campo }) => {
   it('muestra las sugerencias al escribir', async () => {
     const { lista } = await abrirConSugerencias()
     expect(lista).toBeVisible()
-    expect(screen.getAllByRole('button', { name: /queso/i }).length).toBeGreaterThanOrEqual(3)
+    expect(screen.getAllByRole(rol, { name: /queso/i }).length).toBeGreaterThanOrEqual(3)
   })
 
   it('Escape cierra solo la lista; un segundo Escape cierra el modal', async () => {
@@ -59,10 +59,13 @@ describe.each(casos)('Sugerencias en $nombre', ({ ui, campo }) => {
     expect(screen.queryByRole('listbox')).not.toBeInTheDocument()
     expect(onClose).not.toHaveBeenCalled()
     await user.keyboard('{Escape}')
+    // El alta de producto tiene datos escritos: pregunta antes de cerrar (ver ProductFormModal.cierre.test.tsx).
+    if (nombre === 'ProductFormModal') await user.click(screen.getByRole('button', { name: 'Cerrar sin guardar' }))
     expect(onClose).toHaveBeenCalledTimes(1)
   })
 
-  it('Tab desde el campo pasa por las sugerencias y al salir de la lista se cierra', async () => {
+  // En la carga de producto, Tab salta directo a "Marca" (ver ProductFormModal.nombre.test.tsx).
+  it.skipIf(nombre === 'ProductFormModal')('Tab desde el campo pasa por las sugerencias y al salir de la lista se cierra', async () => {
     const { user } = await abrirConSugerencias()
     await user.tab()
     expect(screen.getByRole('listbox')).toBeVisible() // el foco entra a la primera sugerencia
@@ -121,7 +124,7 @@ describe.each(casos)('Sugerencias en $nombre', ({ ui, campo }) => {
 
   it('elegir una sugerencia con clic cierra la lista', async () => {
     const { user } = await abrirConSugerencias()
-    await user.click(screen.getByRole('button', { name: /Queso crema ·/i }))
+    await user.click(screen.getByRole(rol, { name: /Queso crema ·/i }))
     await waitFor(() => expect(screen.queryByRole('listbox')).not.toBeInTheDocument())
   })
 })

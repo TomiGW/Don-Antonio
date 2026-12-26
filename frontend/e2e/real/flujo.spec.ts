@@ -63,7 +63,7 @@ test('alta manual: sugerencias reales, se cierran y se completa el resto del for
   await nombre.fill(PREFIJO) // coincide con Alfa y Beta, creados antes
   const lista = page.getByRole('listbox')
   await expect(lista).toBeVisible()
-  await expect(lista.getByRole('button')).toHaveCount(2)
+  await expect(lista.getByRole('option')).toHaveCount(2)
 
   // La lista no tapa el resto: se cierra con Escape y el modal sigue abierto.
   await page.keyboard.press('Escape')
@@ -81,7 +81,7 @@ test('alta manual: sugerencias reales, se cierran y se completa el resto del for
   await dialogo.locator('input[name="cantidad"]').fill('5')
   await dialogo.getByRole('button', { name: 'Guardar producto' }).click()
 
-  const ok = dialogo.getByRole('status')
+  const ok = dialogo.getByRole('status').filter({ hasText: 'Producto cargado' })
   await expect(ok).toContainText('Producto cargado correctamente')
   codigo = /código (\S+?),/.exec((await ok.textContent()) ?? '')?.[1] ?? ''
   expect(codigo).not.toBe('')

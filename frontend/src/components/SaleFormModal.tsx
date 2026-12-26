@@ -4,7 +4,7 @@ import { notifyProductsChanged, type Producto } from '../api/products'
 import { createSale, FORMAS_DE_PAGO, notifySalesChanged, type FormaPago } from '../api/sales'
 import { useProductSuggestions } from '../hooks/useProductSuggestions'
 import { errorMessage, formErrorsFrom, withoutKey } from '../utils/apiErrors'
-import { formatMoney } from '../utils/format'
+import { formatMoney, parseMoneyText } from '../utils/format'
 import Modal from './Modal'
 import SuggestionList from './SuggestionList'
 
@@ -14,8 +14,6 @@ interface Linea { producto: Producto; cantidad: string }
 const toCents = (n: number) => Math.round(n * 100)
 /** Entero positivo si el texto lo es; si no, null. */
 const parseQty = (text: string) => (/^\d{1,7}$/.test(text.trim()) && Number(text) > 0 ? Number(text) : null)
-/** Pago escrito con coma o punto → pesos; null si no es un importe. */
-const parseMoneyText = (text: string) => (/^\d+([.,]\d{1,2})?$/.test(text.trim()) ? Number(text.trim().replace(',', '.')) : null)
 
 /** Cantidad válida de una línea según el tipo: unidades hasta el stock; gramos dentro del rango de etiquetas. */
 function validQty(l: Linea): number | null {
@@ -107,7 +105,7 @@ export default function SaleFormModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal titulo="Nueva venta" onClose={onClose} ancho={680}>
+    <Modal titulo="Nueva venta" onClose={onClose} ancho={680} bloqueado={submitting}>
       <form className="form" onSubmit={onSubmit} noValidate>
         <div className="campo-wrap">
           <label className="campo">
@@ -183,7 +181,7 @@ export default function SaleFormModal({ onClose }: { onClose: () => void }) {
           {generalError && <div className="error" role="alert">{generalError}</div>}
 
           <div className="acciones">
-            <button type="button" className="btn secundario" onClick={onClose}>Cancelar</button>
+            <button type="button" className="btn secundario" onClick={onClose} disabled={submitting}>Cancelar</button>
             <button type="submit" className="btn" disabled={submitting || !listo || !pagoOk}>
               {submitting ? 'Guardando…' : 'Registrar venta'}
             </button>

@@ -19,7 +19,7 @@ export const unitRow = (codigo: string, o: Partial<Record<(typeof HEADERS)[numbe
   precio_costo: 600, cantidad: 5, distribuidor: 'Sur', es_oferta: null, ...o,
 })
 export const pesoRow = (codigo: string, o: Partial<Record<(typeof HEADERS)[number], Cell>> = {}): Cell[] => rowFrom({
-  codigo, nombre: `Fiambre ${codigo}`, marca: 'Marca', categoria: 'Fiambres', tipo: 'pesable', descripcion: null, precio: null, precio_100g: 800, precio_250g: 1900,
+  codigo, nombre: `Fiambre ${codigo}`, marca: 'Marca', categoria: 'Fiambres', tipo: 'pesable', descripcion: null, precio: null, precio_100g: 800, precio_250g: 760,
   precio_costo: 5000, cantidad: 2, distribuidor: 'Norte', es_oferta: null, ...o,
 })
 const rowFrom = (o: Record<string, Cell>): Cell[] => HEADERS.map((h) => o[h])

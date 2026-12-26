@@ -157,12 +157,12 @@ async function buildWorkbook(categories: Category[], products: ExportProduct[] |
     'categoria: obligatoria. Se elige de la lista desplegable (las categorías nuevas del sistema aparecen al descargar la planilla otra vez). descripcion: opcional.',
     'tipo: obligatorio, "Pesable" o "Unitario" (lista desplegable). Cualquier categoría puede tener productos pesables y unitarios.',
     'precio: sirve para los unitarios (precio por unidad) y para los pesables (precio por KILO).',
-    `Excepción: los pesables de ${tiered} no usan "precio": completá precio_100g y precio_250g (precio cada 100 g y cada 250 g).`,
+    `Excepción: los pesables de ${tiered} no usan "precio": completá precio_100g y precio_250g. Los dos son precios cada 100 g: precio_100g para menos de 250 g y precio_250g para 250 g o más.`,
     'Si se completan precios que no corresponden, se ignoran: en un pesable de ' + tiered + ' se descarta "precio"; en todos los demás casos se descartan "precio_100g" y "precio_250g".',
     'costo: opcional; vacío = no se informa (en un producto existente conserva el costo actual); un guion "-" = dejar sin costo. cantidad: número entero natural (0 incluido). En los pesables es la cantidad de piezas/unidades en stock.',
     'distribuidor y es_oferta (TRUE/FALSE) son opcionales.',
     'Ejemplo unitario: P100 | Queso cremoso | La Serenísima | Lacteos | Unitario | Queso para untar 300 g | 1500 | | | 900 | 10 | Distribuidora Sur | FALSE',
-    'Ejemplo fiambre pesable (por tramos): P200 | Jamón cocido | Paladini | Fiambres | Pesable | Jamón cocido natural | | 800 | 1900 | 5000 | 3 | Distribuidora Norte | FALSE',
+    'Ejemplo fiambre pesable (por tramos): P200 | Jamón cocido | Paladini | Fiambres | Pesable | Jamón cocido natural | | 800 | 760 | 5000 | 3 | Distribuidora Norte | FALSE',
     'Ejemplo pesable por kilo: P300 | Pan de campo | Panadería Sol | Panificados | Pesable | Pan artesanal | 4500 | | | 2500 | 8 | Distribuidora Norte | FALSE',
   ]
   lines.forEach((l) => help.addRow([l]))

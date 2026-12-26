@@ -168,7 +168,7 @@ Secuencias: product_code_seq → 'P-000123' · sale_code_seq → 'V-000123'
 |---|---|---|
 | **Login** | Usuario/clave → guarda access token en memoria. | `POST /auth/login` |
 | **Dashboard** (`/`) | KPIs 30 días (total vendido, cantidad de ventas, ticket promedio), gráfico de barras diario en SVG propio (tooltip por barra), ranking top 5 por facturación con barra de progreso, botón *Exportar historial completo (Excel)*. Se recarga al evento `ventas-cambiaron`. | `GET /sales/stats`, `GET /sales/export` |
-| **Productos** (`/productos`) | Grilla de tarjetas paginada (24), búsqueda con debounce 300 ms (nombre sin tildes o código prefijo), *Seleccionar varios* + eliminar con confirmación, por tarjeta: botones de ícono **Editar** (lápiz) y **Eliminar** (tacho). Muestra precio según forma (unidad / `/kg` / `100 gr · 250 gr`), stock, categoría, tipo, último ingreso, etiqueta "Oferta". | `GET /products`, `DELETE /products` |
+| **Productos** (`/productos`) | Grilla de tarjetas paginada (24), búsqueda con debounce 300 ms (nombre sin tildes o código prefijo), *Seleccionar varios* + eliminar con confirmación, por tarjeta: botones de ícono **Editar** (lápiz) y **Eliminar** (tacho). Muestra precio según forma (unidad / `/kg` / `100 gr · 100 gr desde 250 gr`), stock, categoría, tipo, último ingreso, etiqueta "Oferta". | `GET /products`, `DELETE /products` |
 | **Ventas** (`/ventas`) | Tabla paginada (20) de ventas (id, fecha, productos×cantidad, precio c/u, total, forma de pago, pago/vuelto), **Nueva venta**, **Eliminar** con reconfirmación (si hay unitarios, se elige devolver o no las unidades al stock). | `GET /sales`, `POST /sales`, `DELETE /sales/:id` |
 | **SaleFormModal** | Carrito con autocompletado; unitario → cantidad ≤ stock; pesable → gramos (100–50.000) con precio calculado por el **backend** vía `labels/preview` (única fuente del cálculo); forma de pago; efectivo → "Paga con" y vuelto en vivo. | `GET /products/suggest`, `POST /labels/preview`, `POST /sales` |
 | **ProductFormModal** | Tres modos: **alta**, **sumar stock** (se elige un existente del autocompletado → `POST /products` con `codigo`) y **edición** (PATCH + ajuste de stock si se desbloquea el campo, que arranca bloqueado). Campos de precio dinámicos según tipo/categoría; alta de categoría inline (*+ Nueva categoría*). | `POST /products`, `PATCH /products/:codigo`, `PATCH …/stock`, `GET/POST /categories` |
@@ -266,7 +266,7 @@ Reconfirmación en el front (devolver o no al stock) → `DELETE /sales/:id?devo
 | Tipo | Categoría | Campos de precio | Cómo se cobra |
 |---|---|---|---|
 | unitario | cualquiera | `precio` | por unidad |
-| pesable | **con `tramos`** (hoy solo **Fiambres**) | `precio_100g` + `precio_250g` (y **no** `precio`) | por **tramos**: peso < 250 g → `precio_100g/100 × peso`; peso ≥ 250 g → `precio_250g/250 × peso`; precio/kg = `p100×10` o `p250×4` |
+| pesable | **con `tramos`** (hoy solo **Fiambres**) | `precio_100g` + `precio_250g` (y **no** `precio`) | por **tramos**: peso < 250 g → `precio_100g/100 × peso`; peso ≥ 250 g → `precio_250g/100 × peso` (los dos precios son por 100 g); precio/kg = `p100×10` o `p250×10` |
 | pesable | sin `tramos` (todas las demás) | `precio` = **precio por kilo** | `precio × peso / 1000` |
 
 - Cálculo en **centavos enteros**, redondeo al centavo (`domain/labelPrice.ts`). Peso válido **100 g – 50 kg**.
