@@ -1,6 +1,6 @@
 # Plan: calculadora de ganancias (Don Antonio)
 
-> **Estado: EN IMPLEMENTACIÓN (autorizada por el usuario).** Backend (etapas A y B) hecho, sin commitear y sin desplegar; faltan sus tests nuevos (sakura). La interfaz espera la aprobación de los bocetos.
+> **Estado: EN IMPLEMENTACIÓN (autorizada por el usuario).** Backend (etapas A y B) commiteado y sin desplegar; faltan sus tests nuevos (sakura). Bocetos aprobados, interfaz (etapa D) implementada y con tests de UI y e2e.
 > Actualizado el 2026-12-26. Reemplaza la versión anterior (costo por kilo, solo frontend, sin migración), que ya no vale. Este documento es autosuficiente.
 
 Las rutas son relativas a `C:\Users\Tomi\OneDrive\Escritorio\M te ama\Don Antonio\`. Las líneas citadas son del 2026-12-26: antes de editar, confirmarlas con graphify.
@@ -16,7 +16,7 @@ Las rutas son relativas a `C:\Users\Tomi\OneDrive\Escritorio\M te ama\Don Antoni
 3. `precio_costo` es el costo de la pieza en los pesables (no hay una columna aparte): los costos ya cargados sirven, solo les falta el peso.
 4. En el producto se guardan el peso de la pieza, la merma y los porcentajes de ganancia.
 5. **Pesables no fiambre:** un solo precio por kilo con su %; merma 0 por defecto.
-6. **Fiambres:** 3 porcentajes independientes (kilo, menos de 250 g, 250 g o más). El "precio de 250 g" es el precio de **cada 100 g** llevando 250 g o más (un descuento); 1 kg usa esa tarifa. El precio por kilo es solo referencia: no se guarda como `price_unit`. Que 250 g salga menos que 249 g es esperado.
+6. **Fiambres:** 2 porcentajes en pantalla (menos de 250 g, 250 g o más); no hay campo "% por kilo" (lo guardado en `margen_kg_pct` se conserva). El "precio de 250 g" es el precio de **cada 100 g** llevando 250 g o más (un descuento); 1 kg usa esa tarifa. El precio por kilo es solo referencia (precio de 100 g x 10): no se cobra ni se guarda como `price_unit`. Que 250 g salga menos que 249 g es esperado.
 7. **Nunca se cambia solo un precio de venta ni un costo:** cambiar el costo no toca precios y cambiar un precio no toca el costo. La calculadora es un estimativo. El precio sugerido pasa al producto solo apretando **"Usar el calculado"** (también en las altas) y después se guarda como siempre. En vivo solo se actualiza lo informativo (precio sugerido y % de ganancia). Esto reemplaza el "actualizar automáticamente" de la especificación recibida.
 8. El panel **Calculadora** va, además del cálculo en el formulario de producto.
 9. **Precios con centavos**, sin selector de redondeo.
@@ -85,25 +85,38 @@ Respuesta 200: `{modalidad, precio, precio_100g, precio_250g, precio_kg_referenc
 
 El frontend no repite las fórmulas del sugerido: las pide a este endpoint (con espera antes de consultar, porque cuenta para el límite global de solicitudes).
 
-## 4. Interfaz (pendiente de bocetos aprobados)
+## 4. Interfaz (bocetos aprobados; implementada)
 
-### Formulario de producto (alta, suma de stock y edición)
-- Rótulo del costo: "Costo por unidad" en unitarios, "Costo de la pieza" en pesables.
-- Pesables: peso de la pieza, merma y porcentajes según la modalidad.
-- Precio sugerido con botón "Usar el calculado". Sin apretarlo, el precio no cambia.
-- % de ganancia de los precios escritos, de solo lectura. En pesables necesita peso de pieza (usar `costo_kg`); sin él no se muestra número. Si el precio está por debajo del costo: "Pérdida: X%" como advertencia, sin bloquear el guardado.
-- Sin costo, costo 0 o dato inválido: no muestra %, y nunca `NaN` ni `Infinity`. Costo vacío sobre un existente: usa el guardado y lo aclara.
+**Regla central:** ningún precio ni costo cambia sin "Usar el calculado", confirmar o guardar. El sugerido no se calcula en el frontend (sí la ganancia de un precio ya escrito). Nunca `NaN` ni `Infinity`.
 
-### Panel `/calculadora`
-- Producto cargado (buscador; trae costo, datos de pieza, precios y %) o producto suelto ("Por unidad / Por kilo / Fiambre"), sin pedir nombre ni categoría.
-- Muestra precio(s) sugerido(s), costo por kilo real, kilo de referencia en fiambres y datos faltantes.
-- El panel no escribe nada por su cuenta. A definir con los bocetos: cómo se ofrece "Usar el calculado" desde el panel (llevar al formulario del producto).
+### Código
+- `api/products.ts` (campos nuevos y `previewPrice`), `utils/calculo.ts` (validación, pedido, ganancia), `hooks/usePricePreview.ts` (`usePricePreview`, `useCalculo`, `useGananciaAnterior`).
+- `components/CamposCalculo.tsx`, `PrecioSugerido.tsx`, `Ganancia.tsx`; `pages/Calculadora.tsx`; `ProductFormModal.tsx` (prop `inicial`).
 
-### Puntos de enganche en `frontend/src/`
-- `features.ts`, `App.tsx`, `components/Layout.tsx` (arreglo `links`, línea 8), `api/products.ts` (tipos con los campos nuevos y la llamada al preview).
-- `components/ProductFormModal.tsx`: `usesTiers` línea 104; `hasChanges` línea 110 (todo campo editable nuevo tiene que entrar en "¿Cerrar sin guardar?"); `textField` línea 279; campos de precio líneas 401 a 415; costo línea 417. Cambiar el rótulo del costo obliga a revisar los tests que lo buscan por texto.
-- `components/Modal.tsx`: retiene y devuelve el foco; `bloqueado` impide cerrar mientras se guarda.
-- Reutilizables: `parseMoneyText` y `formatMoney` (`utils/format.ts`), `hooks/useProductSuggestions.ts`, `hooks/useCategories.ts`, `components/SuggestionList.tsx`, `components/PageHead.tsx`, clases `.card .form .fila .campo .segmentos .aviso`.
+### Datos y preview
+- Campos de pieza que se envían: unitario, ninguno; por kilo, peso, merma y `margen_kg_pct`; fiambre, peso, merma, `margen_menor_250_pct` y `margen_desde_250_pct`. El % de unitarios es estado local (solo va como `margen_pct` al preview).
+- Un campo que tenía valor y queda vacío se envía `null`. En el costo, vacío conserva y "-" borra.
+- Preview con 400 ms de espera, descarta respuestas viejas, "Calculando…" con el botón deshabilitado; no se llama con datos inválidos (incluidos los que superan el máximo), sin costo, costo 0, pesable sin peso ni unitario sin %. Con error: mensaje y "Reintentar".
+
+### Formulario de producto
+- Orden: nombre; marca y distribuidor; categoría y tipo; bloque "Costo y ganancia" con el sugerido; precios y ganancia; cantidad o stock; descripción y oferta.
+- Costo: "Costo por unidad" o "Costo de la pieza entera". Pesables: "Cantidad ingresada (piezas)" y "Stock disponible (piezas)".
+- "Usar el calculado" escribe solo los precios; si coinciden, "Ya estás usando el calculado".
+
+### Avisos (ninguno bloquea)
+- Ganancia en vivo sobre los precios escritos (pesables con `costo_kg`; fiambres una línea por tramo). Bajo el costo, "Pérdida" en rojo.
+- "Ganás menos: antes X%, ahora Y%." al sumar stock, en edición y en la confirmación del panel, si cambiaron costo, peso o merma y la ganancia queda menor. El precio no se toca (decisión del usuario).
+- Al cambiar el tipo (unitario / pesable) se vacían los precios de venta para cargarlos de nuevo; volver al tipo guardado los repone. Nada guardado cambia hasta "Guardar".
+- Alta sin categoría con precio precargado: "Elegí una categoría para ver el precio de venta ($ X ya cargado)."
+- Cambio de tipo en un producto existente; pesable con costo y sin peso; % desde 250 g mayor que el de menos de 250 g; precios invertidos.
+
+### Panel `/calculadora` (cuarta entrada del menú)
+- Producto cargado: buscador; "Usar el calculado" abre la confirmación con la tabla Hoy/Nuevo y guarda con `PATCH` solo lo que cambia. El stock no cambia.
+- Producto suelto ("Por unidad / Por kilo / Fiambre"): "Usar el calculado" abre el alta precargada; se guarda recién con "Guardar".
+- En el celular, barra fija "Sugerido · ver detalle".
+
+### Venta
+- `SaleFormModal`: si no se puede obtener el precio de un peso, lo informa en la línea (con "Reintentar" si fue un error) y no lo repite solo; "Registrar venta" sigue deshabilitado. El cálculo del cobro no cambió.
 
 ### Cobro (no se toca)
 `backend/src/domain/labelPrice.ts` (`calcLabelPrice`, línea 32) sigue igual: unitario por unidad; pesable por kilo `peso × precio / 1000`; con tramos, `precio_100g` si el peso es menor a 250 g y `precio_250g` desde 250 g (los dos por 100 g). Peso entre 100 g y 50 kg.
@@ -115,8 +128,8 @@ El frontend no repite las fórmulas del sugerido: las pide a este endpoint (con 
 | A. Cálculo puro (`domain/pricing.ts`) | sasuke | Hecho |
 | B. Migración, validación, guardado, DTO, Excel, preview, docs | sasuke | Hecho |
 | B'. Tests de backend | sakura | Pendiente |
-| C. Bocetos de formulario y panel (claro, oscuro, 375 px, cuarta entrada en el menú móvil) | ino | Pendiente de aprobación del usuario |
-| D. Formulario y panel | sasuke | Pendiente (depende de C) |
+| C. Bocetos de formulario y panel (claro, oscuro, 375 px, cuarta entrada en el menú móvil) | ino | Aprobados |
+| D. Formulario y panel | sasuke | Hecho |
 | E. Tests de UI, e2e (sumar Fiambres con `tramos: true` a `frontend/e2e/helpers.ts`), auditoría y revisión | ino, sakura, itachi | Pendiente |
 
 **Tests a cubrir (backend):** la tabla de ejemplos; límite de 249/250 g con `calcLabelPrice`; que la merma no se aplique dos veces; faltantes, costo 0, fuera de rango; edición parcial sin pérdida de datos; `null` borra; cambio de tipo o categoría limpia; la importación conserva; preview sin sesión (401) y sin escrituras; migración 006 sobre datos existentes.

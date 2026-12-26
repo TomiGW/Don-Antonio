@@ -16,7 +16,7 @@ export function formErrorsFrom(e: unknown): FormErrors {
 }
 
 /** Copia del objeto sin esa clave (para limpiar el error de un campo al editarlo). */
-export function withoutKey(obj: Record<string, string>, key: string): Record<string, string> {
+export function withoutKey<T>(obj: Record<string, T>, key: string): Record<string, T> {
   if (!(key in obj)) return obj
   const { [key]: _removed, ...rest } = obj
   return rest

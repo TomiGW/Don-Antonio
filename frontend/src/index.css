@@ -193,7 +193,7 @@ a { color: inherit; }
   }
   .brand, .sidebar-foot { display: none; }
   .nav { flex-direction: row; width: 100%; justify-content: space-around; }
-  .nav a { padding: 10px 8px; font-size: 12px; text-align: center; flex: 1; }
+  .nav a { display: flex; align-items: center; justify-content: center; min-height: 44px; min-width: 0; padding: 10px 4px; font-size: 12px; text-align: center; flex: 1; }
   .main { padding: 16px 16px 88px; }
   .page-head h1 { font-size: 26px; }
 }
@@ -354,3 +354,42 @@ a { color: inherit; }
 .progreso { height: 8px; border-radius: 999px; background: var(--pista); overflow: hidden; }
 .progreso div { height: 100%; background: var(--acento); }
 @media (max-width: 640px) { .carrito li { grid-template-columns: 1fr 90px; } .carrito-subtotal { text-align: left; } }
+
+/* ---------- Calculadora ---------- */
+.bloque { display: flex; flex-direction: column; gap: 12px; padding: 12px; border: 1px solid var(--linea); border-radius: 12px; }
+.bloque h3 { font-size: 18px; }
+.bloque .fila, .calc .fila { align-items: start; }
+.sugerido { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 12px; background: var(--crema); }
+.sugerido p { margin: 0; }
+.sugerido-importes { display: flex; flex-direction: column; gap: 8px; }
+.sugerido-importes strong { font-family: var(--font-titulo); font-size: 24px; }
+.sugerido .btn, .calc .btn, .calc-confirmar .btn, .btn.reintentar { min-height: 44px; }
+.ganancia { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.ganancia:empty { margin-bottom: -14px; }
+.ganancia p { margin: 0; }
+.calc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.calc > .card { margin-top: 0; min-width: 0; overflow-wrap: anywhere; }
+.calc .segmentos { max-width: 100%; }
+.calc .segmentos button { min-height: 44px; padding: 9px 14px; color: var(--tinta); }
+.calc .segmentos button.activo { color: var(--sobre-primario); }
+.calc .campo input { min-height: 44px; }
+.calc-elegido { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.calc-elegido p { margin: 0; }
+.calc-confirmar .tabla-ventas th, .calc-confirmar .tabla-ventas td { padding: 10px 4px; font-size: 13px; }
+.calc-confirmar .tabla-ventas th[scope="row"] { text-transform: none; letter-spacing: 0; white-space: normal; font-weight: 500; color: var(--tinta); }
+.calc-confirmar .tabla-ventas tbody tr:last-child td { border-bottom: 1px solid var(--linea); }
+.calc-barra { display: none; }
+.carrito-estado { grid-column: 1 / -1; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; }
+
+@media (max-width: 768px) {
+  .calc { grid-template-columns: minmax(0, 1fr); }
+  /* Barra fija sobre el menú y al lado del "+"; la página suma ese alto para que no tape contenido. */
+  .calc-pagina { padding-bottom: 96px; }
+  .calc-barra {
+    display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+    position: fixed; left: 16px; right: 84px; bottom: 84px; z-index: 15; min-height: 56px; padding: 8px 14px;
+    border: 1px solid var(--linea); border-radius: 14px; background: var(--superficie); color: var(--tinta);
+    font: inherit; text-align: left; cursor: pointer; box-shadow: 0 6px 18px var(--sombra);
+  }
+  .calc-barra span { font-size: 12px; color: var(--apagado); }
+}

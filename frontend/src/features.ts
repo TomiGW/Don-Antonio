@@ -14,6 +14,8 @@ export const FEATURES = {
   busquedaGlobal: false,
   /** Panel de Productos + boton "+" (carga, edicion, etiquetas). */
   productos: true,
+  /** Panel Calculadora de precios sugeridos. */
+  calculadora: true,
 } as const
 
 export type FeatureName = keyof typeof FEATURES

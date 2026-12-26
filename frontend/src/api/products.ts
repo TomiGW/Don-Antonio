@@ -20,6 +20,38 @@ export interface Producto {
   stock: number
   es_oferta: boolean
   ultimo_ingreso?: string | null
+  /** Datos de la calculadora (solo pesables); ausente o null = sin dato. */
+  peso_pieza_kg?: number | null
+  merma_pct?: number | null
+  margen_kg_pct?: number | null
+  margen_menor_250_pct?: number | null
+  margen_desde_250_pct?: number | null
+}
+
+/** Cómo se calcula el precio sugerido: por unidad, por kilo o por tramos cada 100 g (Fiambres). */
+export type Modalidad = 'unidad' | 'kilo' | 'tramos'
+
+export interface PricePreviewInput {
+  modalidad: Modalidad
+  precio_costo: string
+  peso_pieza_kg?: string
+  merma_pct?: string
+  /** Solo `unidad`. No se guarda. */
+  margen_pct?: string
+  margen_kg_pct?: string
+  margen_menor_250_pct?: string
+  margen_desde_250_pct?: string
+}
+
+export interface PricePreview {
+  modalidad: Modalidad
+  precio: number | null
+  precio_100g: number | null
+  precio_250g: number | null
+  precio_kg_referencia: number | null
+  costo_kg: number | null
+  faltan: string[]
+  fuera_de_rango: string[]
 }
 
 /** Datos del formulario de carga/edición. Todos strings: la validación real la hace el backend. */
@@ -39,6 +71,12 @@ export interface ProductoInput {
   cantidad: string
   distribuidor?: string
   es_oferta: boolean
+  /** Datos de pieza (solo pesables). Vacío = conserva el actual; null = borrarlo. */
+  peso_pieza_kg?: string | null
+  merma_pct?: string | null
+  margen_kg_pct?: string | null
+  margen_menor_250_pct?: string | null
+  margen_desde_250_pct?: string | null
 }
 
 export interface LoadResult { codigo: string; accion: 'created' | 'stock_added' | 'updated'; stock: number }
@@ -79,6 +117,9 @@ type ProductoEdit = Partial<Omit<ProductoInput, 'cantidad' | 'distribuidor' | 'd
 /** Edita datos del catálogo (no stock ni código). */
 export const editProduct = (codigo: string, fields: ProductoEdit) =>
   api<{ codigo: string }>('PATCH', `/products/${encodeURIComponent(codigo)}`, clean(fields))
+
+/** Precio sugerido para unos datos de costo (no lee ni escribe productos). */
+export const previewPrice = (input: PricePreviewInput) => api<PricePreview>('POST', '/products/price-preview', clean(input))
 
 /** Ajuste manual de stock: fija el valor absoluto. */
 export const adjustStock = (codigo: string, stock: number) =>
